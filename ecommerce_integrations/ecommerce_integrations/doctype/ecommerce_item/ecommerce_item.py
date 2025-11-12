@@ -6,6 +6,10 @@ from erpnext import get_default_company
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr, get_datetime, now
+from ecommerce_integrations.shopify.connection import temp_shopify_session
+from ecommerce_integrations.shopify.product import delete_from_shopify
+
+
 
 
 class EcommerceItem(Document):
@@ -22,7 +26,48 @@ class EcommerceItem(Document):
 
 	def before_insert(self):
 		self.check_unique_constraints()
+	@temp_shopify_session
+	def on_trash(self):
+		frappe.logger().info(f"[EcommerceItem:on_trash] Triggered for {self.name} | Integration: {self.integration}")
+		print(f"[EcommerceItem:on_trash] Triggered for {self.name} | Integration: {self.integration}")
 
+		sales_order = frappe.db.exists("Sales Order Item", {"item_code": self.erpnext_item_code})
+		sales_invoice = frappe.db.exists("Sales Invoice Item", {"item_code": self.erpnext_item_code})
+
+		if not (sales_order or sales_invoice):
+			if self.integration and self.integration.lower() == "shopify" and self.integration_item_code:
+				frappe.logger().info(
+					f"[Shopify] Preparing to delete. has_variants={self.has_variants}, "
+					f"variant_id={self.variant_id}, integration_item_code={self.integration_item_code}"
+				)
+				print(f"[Shopify] Preparing to delete. has_variants={self.has_variants}, "
+					f"variant_id={self.variant_id}, integration_item_code={self.integration_item_code}")
+
+				product_gid = f"gid://shopify/Product/{self.integration_item_code}"
+				result = delete_from_shopify(product_id=product_gid)
+
+				if self.erpnext_item_code and frappe.db.exists("Item", self.erpnext_item_code):
+					item_doc = frappe.get_doc("Item", self.erpnext_item_code)
+					if not item_doc.disabled:
+						item_doc.db_set("disabled", 1)
+						frappe.logger().info(f"[ERPNext] Item '{self.erpnext_item_code}' disabled (instead of deleted).")
+						print(f"[ERPNext] Item '{self.erpnext_item_code}' disabled (instead of deleted).")
+					else:
+						frappe.logger().info(f"[ERPNext] Item '{self.erpnext_item_code}' already disabled.")
+				
+				frappe.logger().info(f"[Shopify] Deleted Product {product_gid} | Response: {result}")
+			else:
+				frappe.logger().info(f"[Shopify] Skipped — no integration or integration_item_code for {self.name}")
+		else:
+			frappe.throw("Item Cannot be Deleted — linked with Sales Order or Invoice.")
+
+	
+
+	
+
+		
+
+			
 	def check_unique_constraints(self) -> None:
 		filters = []
 
