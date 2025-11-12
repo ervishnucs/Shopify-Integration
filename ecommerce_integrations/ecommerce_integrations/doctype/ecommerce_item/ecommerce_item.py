@@ -26,6 +26,7 @@ class EcommerceItem(Document):
 
 	def before_insert(self):
 		self.check_unique_constraints()
+	#handles deletion of item both from shopify and erpnext
 	@temp_shopify_session
 	def on_trash(self):
 		frappe.logger().info(f"[EcommerceItem:on_trash] Triggered for {self.name} | Integration: {self.integration}")
@@ -59,9 +60,7 @@ class EcommerceItem(Document):
 			else:
 				frappe.logger().info(f"[Shopify] Skipped — no integration or integration_item_code for {self.name}")
 		else:
-			frappe.throw("Item Cannot be Deleted — linked with Sales Order or Invoice.")
-
-	
+			frappe.throw("Item Cannot be Deleted — linked with Sales Order or Invoice.")	
 
 	
 
