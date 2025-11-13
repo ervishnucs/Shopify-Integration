@@ -7,6 +7,8 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import get_datetime
 from shopify.collection import PaginatedIterator
 from shopify.resources import Location
+from ecommerce_integrations.shopify.order import sync_old_orders as sync_old_shopify_orders
+
 
 from ecommerce_integrations.controllers.setting import (
 	ERPNextWarehouse,
@@ -29,6 +31,7 @@ from ecommerce_integrations.shopify.utils import (
 	ensure_old_connector_is_disabled,
 	migrate_from_old_connector,
 )
+
 
 
 class ShopifySetting(SettingController):
@@ -91,6 +94,11 @@ class ShopifySetting(SettingController):
 					"shopify_warehouse_mapping",
 					{"shopify_location_id": location.id, "shopify_location_name": location.name},
 				)
+	
+	@frappe.whitelist()
+	def sync_old_orders_in_shopify(self):
+		print("Syncing old orders...")
+		sync_old_shopify_orders()
 
 	def get_erpnext_warehouses(self) -> list[ERPNextWarehouse]:
 		return [wh_map.erpnext_warehouse for wh_map in self.shopify_warehouse_mapping]
@@ -104,6 +112,8 @@ class ShopifySetting(SettingController):
 		return {
 			wh_map.shopify_location_id: wh_map.erpnext_warehouse for wh_map in self.shopify_warehouse_mapping
 		}
+
+
 
 
 def setup_custom_fields():
