@@ -1,6 +1,6 @@
 import json
 from typing import Literal, Optional
-
+import pytz
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, nowdate
@@ -22,6 +22,7 @@ from ecommerce_integrations.shopify.product import create_items_if_not_exist, ge
 from ecommerce_integrations.shopify.utils import create_shopify_log
 from ecommerce_integrations.utils.price_list import get_dummy_price_list
 from ecommerce_integrations.utils.taxation import get_dummy_tax_category
+from shopify import GraphQL
 
 DEFAULT_TAX_FIELDS = {
 	"sales_tax": "default_sales_tax_account",
@@ -400,36 +401,245 @@ def cancel_order(payload, request_id=None):
 		create_shopify_log(status="Success")
 
 
+
+
+
 @temp_shopify_session
 def sync_old_orders():
-	shopify_setting = frappe.get_cached_doc(SETTING_DOCTYPE)
-	if not cint(shopify_setting.sync_old_orders):
-		return
+    print("Syncing old orders from Shopify...")
+    frappe.logger().info("Syncing old orders from Shopify...")
 
-	orders = _fetch_old_orders(shopify_setting.old_orders_from, shopify_setting.old_orders_to)
+    # FIXED: correct indentation
+    shopify_setting = frappe.get_cached_doc(SETTING_DOCTYPE)
+    print("sync_old_orders flag:", shopify_setting.sync_old_orders)
 
-	for order in orders:
-		log = create_shopify_log(
-			method=EVENT_MAPPER["orders/create"], request_data=json.dumps(order), make_new=True
-		)
-		sync_sales_order(order, request_id=log.name)
+    # Only run if toggle is ON
+    if not cint(shopify_setting.sync_old_orders):
+        frappe.logger().info("Sync old orders toggle is OFF")
+        return
 
-	shopify_setting = frappe.get_doc(SETTING_DOCTYPE)
-	shopify_setting.sync_old_orders = 0
-	shopify_setting.save()
+  
+    frappe.logger().info(
+        f"Fetching orders between {shopify_setting.old_orders_from} and {shopify_setting.old_orders_to}"
+    )
+    print(f"Fetching orders between {shopify_setting.old_orders_from} and {shopify_setting.old_orders_to}")
+
+    
+    orders = list(_fetch_old_orders(shopify_setting.old_orders_from, shopify_setting.old_orders_to))
+    frappe.logger().info(f"Fetched {len(orders)} old orders from Shopify")
+    print(f"Fetched {len(orders)} old orders from Shopify")
+
+    for order in orders:
+        log = create_shopify_log(
+            method=EVENT_MAPPER["orders/create"],
+            request_data=json.dumps(order),
+            make_new=True
+        )
+        sync_sales_order(order, request_id=log.name)
+
+    shopify_setting = frappe.get_doc(SETTING_DOCTYPE)
+    shopify_setting.sync_old_orders = 0
+    shopify_setting.save()
+    frappe.logger().info("Old order sync completed successfully.")
+    print("Old order sync completed successfully.")
 
 
-def _fetch_old_orders(from_time, to_time):
-	"""Fetch all shopify orders in specified range and return an iterator on fetched orders."""
+def _fetch_old_orders(from_time, to_time, limit=50):
+    print("Fetching old orders from Shopify...")
+    frappe.logger().info("Fetching old orders from Shopify...")
 
-	from_time = get_datetime(from_time).astimezone().isoformat()
-	to_time = get_datetime(to_time).astimezone().isoformat()
-	orders_iterator = PaginatedIterator(
-		Order.find(created_at_min=from_time, created_at_max=to_time, limit=250)
-	)
+    from_time = get_datetime(from_time).astimezone(pytz.UTC).isoformat()
+    to_time = get_datetime(to_time).astimezone(pytz.UTC).isoformat()
 
-	for orders in orders_iterator:
-		for order in orders:
-			# Using generator instead of fetching all at once is better for
-			# avoiding rate limits and reducing resource usage.
-			yield order.to_dict()
+    countquery = """
+    query GetOrdersCount($query: String!) {
+        ordersCount(query: $query) {
+            count
+            precision
+        }
+    }
+    """
+    variables = {"query": ""}
+    countresponse = json.loads(GraphQL().execute(countquery, variables))
+    print(f"Order Count: {countresponse}")
+
+    query = """
+    query GetOrdersByDateRange($query: String!, $limit: Int!, $cursor: String) {
+        orders(first: $limit, query: $query, after: $cursor) {
+            edges {
+                cursor
+                node {
+                    id
+                    name
+                    createdAt
+                    displayFinancialStatus
+                    displayFulfillmentStatus
+                    taxesIncluded
+                    totalPriceSet {
+                        presentmentMoney {
+                            amount
+                        }
+                    }
+                    customer {
+                        id
+                        email
+                        firstName
+                        lastName
+                        phone
+                        defaultAddress {
+                            id
+                            firstName
+                            lastName
+                            company
+                            address1
+                            address2
+                            city
+                            province
+                            country
+                            zip
+                            phone
+                            provinceCode
+                            countryCodeV2
+                        }
+                    }
+                    billingAddress {
+                        firstName
+                        lastName
+                        company
+                        address1
+                        address2
+                        city
+                        province
+                        country
+                        zip
+                        phone
+                        name
+                        provinceCode
+                        countryCodeV2
+                    }
+                    shippingAddress {
+                        firstName
+                        lastName
+                        company
+                        address1
+                        address2
+                        city
+                        province
+                        country
+                        zip
+                        phone
+                        name
+                        provinceCode
+                        countryCodeV2
+                    }
+                    shippingLines(first: 10) {
+                        edges {
+                            node {
+                                id
+                                title
+                                code
+                                carrierIdentifier
+                                discountedPriceSet {
+                                    presentmentMoney {
+                                        amount
+                                        currencyCode
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    fulfillments(first: 10) {
+                        id
+                        status
+                        createdAt
+                        updatedAt
+                        trackingInfo {
+                            company
+                            number
+                            url
+                        }
+                        fulfillmentLineItems(first: 50) {
+                            edges {
+                                node {
+                                    id
+                                    quantity
+                                    lineItem {
+                                        id
+                                        name
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    lineItems(first: 100) {
+                        nodes {
+                            id
+                            name
+                            quantity
+                            sku
+                            product {
+                                id
+                                title
+                            }
+                        }
+                    }
+                }
+            }
+            pageInfo {
+                hasNextPage
+                endCursor
+            }
+        }
+    }
+    """
+
+    search_query = f'created_at:>="{from_time}" AND created_at:<="{to_time}"'
+    cursor = None
+    has_next_page = True
+    total_orders = 0
+
+    while has_next_page:
+        frappe.logger().info(f"Querying Shopify with cursor: {cursor}")
+        print(f"Querying Shopify with cursor: {cursor}, {limit}")
+
+        variables = {"query": search_query, "limit": limit, "cursor": cursor}
+        response = json.loads(GraphQL().execute(query, variables))
+        print("GraphQL response:", json.dumps(response, indent=2))
+
+        if not response:
+            frappe.logger().error("Empty response from Shopify GraphQL API.")
+            print("Empty response from Shopify GraphQL API.")
+            break
+
+        if "errors" in response:
+            frappe.log_error(json.dumps(response["errors"], indent=2), "Shopify Order Fetch Error")
+            frappe.throw("Error fetching orders from Shopify. Check error log for details.")
+            break
+
+        orders_data = response.get("data", {}).get("orders", {})
+        for edge in orders_data.get("edges", []):
+            node = edge["node"]
+
+            # Normalize GraphQL → REST-like format
+            node["line_items"] = []
+            for li in node.get("lineItems", {}).get("nodes", []):
+                product_gid = li.get("product", {}).get("id")
+                product_id = product_gid.split("/")[-1] if product_gid else None
+
+                node["line_items"].append({
+                    "id": li.get("id"),
+                    "name": li.get("name"),
+                    "quantity": li.get("quantity"),
+                    "sku": li.get("sku"),
+                    "product_id": product_id,
+                })
+
+            total_orders += 1
+            yield node
+
+        page_info = orders_data.get("pageInfo", {})
+        has_next_page = page_info.get("hasNextPage")
+        cursor = page_info.get("endCursor")
+
+    frappe.logger().info(f"Finished fetching {total_orders} orders.")
+    print(f"Finished fetching {total_orders} orders.")
