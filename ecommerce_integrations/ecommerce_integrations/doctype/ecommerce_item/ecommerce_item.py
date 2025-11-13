@@ -7,7 +7,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr, get_datetime, now
 from ecommerce_integrations.shopify.connection import temp_shopify_session
-from ecommerce_integrations.shopify.product import delete_from_shopify
+
 
 
 
@@ -29,6 +29,7 @@ class EcommerceItem(Document):
 	#handles deletion of item both from shopify and erpnext
 	@temp_shopify_session
 	def on_trash(self):
+		from ecommerce_integrations.shopify.product import delete_from_shopify
 		frappe.logger().info(f"[EcommerceItem:on_trash] Triggered for {self.name} | Integration: {self.integration}")
 		print(f"[EcommerceItem:on_trash] Triggered for {self.name} | Integration: {self.integration}")
 
