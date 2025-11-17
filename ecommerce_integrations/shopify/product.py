@@ -123,19 +123,23 @@ class ShopifyProduct:
 				item_attr.append("item_attribute_values", {"attribute_value": attr_value, "abbr": attr_value})
 
 	def _create_item(self, product_dict, warehouse, has_variant=0, attributes=None, variant_of=None):
+		item_code = cstr(product_dict.get("item_code")) or cstr(product_dict.get("id"))
+		existing_item = frappe.db.exists("Item", item_code)
 
+		if existing_item:
+			return frappe.get_doc("Item", existing_item)
+
+		#for testing purpose
 		hsn_code = str(product_dict.get("metafield") or "").strip()
 		if not hsn_code.isdigit() or len(hsn_code) not in (6, 8):
-			hsn_code = "999713" 
-		
+			hsn_code = "999713"
 
-
-
+	
 		item_dict = {
 			"variant_of": variant_of,
 			"is_stock_item": 1,
-			"item_code": cstr(product_dict.get("item_code")) or cstr(product_dict.get("id")),
-			"item_name": product_dict.get("title", "").strip(),
+			"item_code": item_code,
+			"item_name": (product_dict.get("title") or "").strip(),
 			"description": product_dict.get("body_html") or product_dict.get("title"),
 			"item_group": self._get_item_group(product_dict.get("product_type")),
 			"has_variants": has_variant,
@@ -144,18 +148,53 @@ class ShopifyProduct:
 			"sku": product_dict.get("sku") or _get_sku(product_dict),
 			"default_warehouse": warehouse,
 			"image": _get_item_image(product_dict),
-			"weight_uom": WEIGHT_TO_ERPNEXT_UOM_MAP[product_dict.get("weight_unit")],
+			"weight_uom": WEIGHT_TO_ERPNEXT_UOM_MAP.get(product_dict.get("weight_unit")),
 			"weight_per_unit": product_dict.get("weight"),
 			"default_supplier": self._get_supplier(product_dict),
 			"gst_hsn_code": hsn_code,
 		}
 
-		integration_item_code = product_dict["id"]  # shopify product_id
-		variant_id = product_dict.get("variant_id", "")  # shopify variant_id if has variants
+		cleaned = []
+		for attr in (attributes or []):
+			if attr.get("attribute", "").lower() in ("default", "default title"):
+				continue
+			cleaned.append(attr)
+
+		attributes = cleaned
+
+
+		normalized_attributes = []
+		for attr in (attributes or []):
+			if not attr.get("attribute"):
+				continue 
+			
+			fallback = attr.get("attribute_value") or "Standard"
+			attr["attribute_value"] = fallback	
+
+			normalized_attributes.append({
+				"attribute": attr["attribute"],
+				"attribute_value": attr["attribute_value"],
+				"doctype": "Item Variant Attribute"
+			})
+
+		attributes = normalized_attributes
+		item_dict["attributes"] = attributes
+				
+		if variant_of and not attributes:
+    
+			item_dict["has_variants"] = 0
+			item_dict["variant_of"] = None  
+		
+		integration_item_code = product_dict["id"]
+		variant_id = product_dict.get("variant_id", "")
 		sku = item_dict["sku"]
 
 		if not _match_sku_and_link_item(
-			item_dict, integration_item_code, variant_id, variant_of=variant_of, has_variant=has_variant
+			item_dict,
+			integration_item_code,
+			variant_id,
+			variant_of=variant_of,
+			has_variant=has_variant
 		):
 			ecommerce_item.create_ecommerce_item(
 				MODULE_NAME,
@@ -168,35 +207,58 @@ class ShopifyProduct:
 			)
 
 	def _create_item_variants(self, product_dict, warehouse, attributes):
+		
 		template_item = ecommerce_item.get_erpnext_item(
 			MODULE_NAME, integration_item_code=product_dict.get("id"), has_variants=1
 		)
 
-		if template_item:
-			for variant in product_dict.get("variants"):
-				shopify_item_variant = {
-					"id": product_dict.get("id"),
-					"variant_id": variant.get("id"),
-					"item_code": variant.get("id"),
-					"title": product_dict.get("title", "").strip() + "-" + variant.get("title"),
-					"product_type": product_dict.get("product_type"),
-					"sku": variant.get("sku"),
-					"uom": template_item.stock_uom or _("Nos"),
-					"item_price": variant.get("price"),
-					"weight_unit": variant.get("weight_unit"),
-					"weight": variant.get("weight"),
-				}
+		if not template_item:
+			return
 
-				for i, variant_attr in enumerate(SHOPIFY_VARIANTS_ATTR_LIST):
-					if variant.get(variant_attr):
-						attributes[i].update(
-							{
-								"attribute_value": self._get_attribute_value(
-									variant.get(variant_attr), attributes[i]
-								)
-							}
-						)
-				self._create_item(shopify_item_variant, warehouse, 0, attributes, template_item.name)
+		for variant in product_dict.get("variants"):	
+			option_attributes = []
+			for i, option in enumerate(product_dict.get("options", []), start=1):
+				option_name = option.get("name")
+				option_value = variant.get(f"option{i}")
+
+				if option_name and option_value:
+					option_attributes.append({
+						"attribute": option_name,
+						"attribute_value": option_value,
+					})	
+		
+			if not option_attributes:
+				variant_attributes = []
+			else:
+				variant_attributes = option_attributes
+
+			shopify_item_variant = {
+				"id": product_dict.get("id"),
+				"variant_id": variant.get("id"),
+				"item_code": variant.get("id"),
+
+			
+				"title": variant.get("title") or product_dict.get("title"),
+
+				"product_type": product_dict.get("product_type"),
+				"sku": variant.get("sku"),
+				"uom": template_item.stock_uom or _("Nos"),
+				"item_price": variant.get("price"),
+				"weight_unit": variant.get("weight_unit"),
+				"weight": variant.get("weight"),
+				"body_html": product_dict.get("body_html"),
+			}
+
+		
+
+			self._create_item(
+				shopify_item_variant,
+				warehouse,
+				has_variant=0,
+				attributes=variant_attributes,
+				variant_of=template_item.name,
+			)
+
 
 	def _get_attribute_value(self, variant_attr_val, attribute):
 		attribute_value = frappe.db.sql(
@@ -270,6 +332,8 @@ class ShopifyProduct:
 	@temp_shopify_session
 	def fetch_shopify_product(self,product_id: str) -> dict:
 		"""Fetch shopify product using GraphQL API to get all details including variants and options."""
+		if "/" in product_id:
+			product_id=product_id.split("/")[-1]
 		if not product_id.startswith("gid://"):
 			product_id = f"gid://shopify/Product/{product_id}"
 		query = """
@@ -436,9 +500,12 @@ def create_items_if_not_exist(order):
 		variant_id = item.get("variant_id")
 		sku = item.get("sku")
 		product = ShopifyProduct(product_id, variant_id=variant_id, sku=sku)
+		print("inside create_items_if_not_exist in items {prdocuct}",product)
 
 		if not product.is_synced():
 			product.sync_product()
+			print("inside create_items_if_not_exist in items not synced  {prdocuct}",product)
+
 
 
 def get_item_code(shopify_item):
@@ -652,7 +719,7 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
     user_errors = result.get("userErrors")
 
     if user_errors:
-        print("🚨 Shopify GraphQL User Errors:")
+        print("🚨Shopify GraphQL User Errors:")
         print(json.dumps(user_errors, indent=2))
         frappe.log_error(json.dumps(data, indent=2), f"Shopify GraphQL {action.title()} Raw Response")
         frappe.throw(f"Shopify {action.title()} Error: {user_errors}")
@@ -1056,7 +1123,6 @@ def get_shopify_location_id(erpnext_warehouse: str | None = None) -> str | None:
 
 def get_shopify_weight_uom(erpnext_weight_uom: str) -> str:
     """Return Shopify weight unit name (e.g. 'KILOGRAMS') for a given ERPNext UOM.
-
     Handles both map shapes (SHOPIFY->ERPNext or ERPNext->SHOPIFY), is case-insensitive,
     and falls back to sensible defaults/synonyms.
     """
@@ -1126,7 +1192,7 @@ def update_default_variant_properties(
 	if not default_variant:
 		frappe.log_error(
 			f"No default variant found for Shopify product: {shopify_product}",
-			"update_default_variant_properties"
+			"update_default_variant_properties",
 		)
 		return
 
