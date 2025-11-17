@@ -161,8 +161,6 @@ class ShopifyProduct:
 			cleaned.append(attr)
 
 		attributes = cleaned
-
-
 		normalized_attributes = []
 		for attr in (attributes or []):
 			if not attr.get("attribute"):
@@ -235,11 +233,8 @@ class ShopifyProduct:
 			shopify_item_variant = {
 				"id": product_dict.get("id"),
 				"variant_id": variant.get("id"),
-				"item_code": variant.get("id"),
-
-			
+				"item_code": variant.get("id"),			
 				"title": variant.get("title") or product_dict.get("title"),
-
 				"product_type": product_dict.get("product_type"),
 				"sku": variant.get("sku"),
 				"uom": template_item.stock_uom or _("Nos"),
@@ -248,8 +243,6 @@ class ShopifyProduct:
 				"weight": variant.get("weight"),
 				"body_html": product_dict.get("body_html"),
 			}
-
-		
 
 			self._create_item(
 				shopify_item_variant,
@@ -408,23 +401,18 @@ class ShopifyProduct:
 			"product_type": product.get("productType"),
 			"vendor": product.get("vendor"),
 			"image": {"src": product.get("featuredMedia", {}).get("image", {}).get("url") if product.get("featuredMedia") else None},
-
-			"options": [
-		{
+			"options": [{
 			"name": opt.get("name"),
 			"values": opt.get("values", [])
-
 		}
 		for opt in product.get("options", [])
-	],
+		],
 			"metafield": (
-    product.get("metafield", {}).get("value")
-    if product.get("metafield") else None
-),
+   					 product.get("metafield", {}).get("value")
+    				 if product.get("metafield") else None
+		),
 			"variants": [],
 		}
-		print(normalized)
-
 		for edge in product.get("variants", {}).get("edges", []):
 			node = edge.get("node", {})
 			normalized["variants"].append({
@@ -505,8 +493,6 @@ def create_items_if_not_exist(order):
 		if not product.is_synced():
 			product.sync_product()
 			print("inside create_items_if_not_exist in items not synced  {prdocuct}",product)
-
-
 
 def get_item_code(shopify_item):
 	"""Get item code using shopify_item dict.
@@ -622,7 +608,7 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
                     }
                 ]
             
-            # Fix optionValues structure - use "optionName" and "name"
+            
             if "optionValues" not in variant or not variant["optionValues"]:
                 variant["optionValues"] = [
                     {
@@ -631,7 +617,6 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
                     }
                 ]
             else:
-                # Fix existing optionValues if they have wrong structure
                 for opt_val in variant["optionValues"]:
                     if "value" in opt_val:
                         opt_val["name"] = opt_val.pop("value")
@@ -639,11 +624,11 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
                         opt_val["optionName"] = opt_val.pop("name")
                         opt_val["name"] = opt_val.get("name", "Default Title")
 
-    # Remove "options" field if it exists (use "productOptions" instead)
+    
     if "options" in product_data:
         del product_data["options"]
 
-    # --- Unified productSet mutation for both create and update ---
+    # --- productSet mutation for both create and update ---
     mutation = """
         mutation ProductSet($productSet: ProductSetInput!, $synchronous: Boolean!) {
             productSet(synchronous: $synchronous, input: $productSet) {
@@ -728,7 +713,7 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
     if not product:
         frappe.throw(f"No product returned from Shopify after {action}")
 
-    # --- Normalize for internal compatibility ---
+ 
     normalized = {
         "id": product.get("id").split("/")[-1] if product.get("id") else None,
         "title": product.get("title"),
@@ -740,12 +725,12 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
         "variants": [],
     }
 
-    # Extract metafields
+   
     for edge in product.get("metafields", {}).get("edges", []):
         node = edge.get("node", {})
         normalized["metafields"][node.get("key")] = node.get("value")
 
-    # Extract variants
+
     for node in product.get("variants", {}).get("nodes", []):
         inventory = node.get("inventoryItem", {})
         tracked = inventory.get("tracked")
@@ -782,21 +767,19 @@ def upload_erpnext_item(doc, method=None):
 	"""
 	
 	template_item = item = doc  # alias for readability
-	# a new item recieved from ecommerce_integrations is being inserted
-	print("723")
+	
+	
 	if item.flags.from_integration:
 		return
 
 	setting = frappe.get_doc(SETTING_DOCTYPE)
-	print("728")
+	
 	if not setting.is_enabled() or not setting.upload_erpnext_items:
 		return
 
 	if frappe.flags.in_import:
 		return
-	print("734")
-	# if item.has_variants:
-	# 	return
+
 
 	if len(item.attributes) > 3:
 		msgprint(_("Template items/Items with 4 or more attributes can not be uploaded to Shopify."))
@@ -1034,13 +1017,12 @@ def map_erpnext_item_to_shopify(erpnext_item, shopify_product=None):
                     "name": attr_value,
                 })
 
-            # ---- Weight ----
             if erpnext_item.weight_per_unit:
                 uom = get_shopify_weight_uom(erpnext_item.weight_uom)
                 variant["weight"] = erpnext_item.weight_per_unit
                 variant["weightUnit"] = uom
 
-            # ---- Inventory ----
+    
             default_warehouse = frappe.db.get_single_value("Shopify Setting", "warehouse")
             shopify_location_id = get_shopify_location_id(default_warehouse)
             if shopify_location_id and cint(erpnext_item.opening_stock or 0) > 0:
@@ -1052,7 +1034,7 @@ def map_erpnext_item_to_shopify(erpnext_item, shopify_product=None):
 
             variants.append(variant)
     else:
-        # ---- Default Variant ----
+     
         base_variant = {
             "sku": erpnext_item.item_code,
             "price": str(erpnext_item.get("standard_rate") or "0"),
@@ -1216,11 +1198,6 @@ def update_default_variant_properties(
 		default_variant["tracked"] = False
 
 	return default_variant
-
-
-
-
-
 
 
 def write_upload_log(status: bool, product, item, action="Created") -> None:
