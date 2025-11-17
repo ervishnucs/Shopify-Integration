@@ -48,6 +48,31 @@ def create_sales_invoice(shopify_order, setting, so):
 		sales_invoice.naming_series = setting.sales_invoice_series or "SI-Shopify-"
 		sales_invoice.flags.ignore_mandatory = True
 		set_cost_center(sales_invoice.items, setting.cost_center)
+		# --- FIX MISSING INCOME ACCOUNT + COST CENTER ---
+		for item in sales_invoice.items:
+
+			
+			if setting.cost_center and not item.cost_center:
+				item.cost_center = setting.cost_center
+
+			# Fix missing income account
+			if not item.income_account:
+
+				# 1️ Try Item Default for this company
+				item.income_account = frappe.db.get_value(
+					"Item Default",
+					{"parent": item.item_code, "company": sales_invoice.company},
+					"income_account",
+				)
+
+				
+				if not item.income_account:
+					item.income_account = frappe.get_cached_value(
+						"Company",
+						sales_invoice.company,
+						"default_income_account"
+					)
+		
 		sales_invoice.insert(ignore_mandatory=True)
 		sales_invoice.submit()
 		if sales_invoice.grand_total > 0:
