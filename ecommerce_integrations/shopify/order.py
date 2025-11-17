@@ -426,6 +426,37 @@ def update_taxes_with_shipping_lines(taxes, shipping_lines, setting, items, taxe
 					"dont_recompute_tax": 1,
 				}
 			)
+def normalize_item_wise_tax_detail(taxes):
+    import json
+	
+    for row in taxes:
+        val = row.get("item_wise_tax_detail")
+     
+        if isinstance(val, dict):
+            row.set("item_wise_tax_detail", json.dumps(val))
+            continue
+
+        if isinstance(val, list):
+            row.set("item_wise_tax_detail", "{}")
+            continue
+      
+        if val is None:
+            row.set("item_wise_tax_detail", "{}")
+            continue
+       
+        if isinstance(val, str):
+            try:
+                loaded = json.loads(val)
+                if isinstance(loaded, dict):
+                    row.set("item_wise_tax_detail", json.dumps(loaded))
+                else:
+                    row.set("item_wise_tax_detail", "{}")
+            except Exception:
+                row.set("item_wise_tax_detail", "{}")
+            continue
+       
+        row.set("item_wise_tax_detail", "{}")
+
 def get_sales_order(order_id):
 	"""Get ERPNext sales order using shopify order id."""
 	sales_order = frappe.db.get_value("Sales Order", filters={ORDER_ID_FIELD: order_id})
