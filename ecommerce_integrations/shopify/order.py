@@ -1,11 +1,12 @@
 import json
 from typing import Literal, Optional
-import pytz
+
 import frappe
+import pytz
 from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime, getdate, nowdate
-from shopify.collection import PaginatedIterator
-from shopify.resources import Order
+
+from shopify import GraphQL
 
 from ecommerce_integrations.shopify.connection import temp_shopify_session
 from ecommerce_integrations.shopify.constants import (
@@ -22,7 +23,6 @@ from ecommerce_integrations.shopify.product import create_items_if_not_exist, ge
 from ecommerce_integrations.shopify.utils import create_shopify_log
 from ecommerce_integrations.utils.price_list import get_dummy_price_list
 from ecommerce_integrations.utils.taxation import get_dummy_tax_category
-from shopify import GraphQL
 
 DEFAULT_TAX_FIELDS = {
 	"sales_tax": "default_sales_tax_account",
@@ -34,6 +34,7 @@ def sync_sales_order(payload, request_id=None):
 	order = payload
 	frappe.set_user("Administrator")
 	frappe.flags.request_id = request_id
+	print(f"Syncing Shopify Order: {order}",payload)
 
 	if frappe.db.get_value("Sales Order", filters={ORDER_ID_FIELD: cstr(order["id"])}):
 		create_shopify_log(status="Invalid", message="Sales order already exists, not synced")
@@ -46,13 +47,16 @@ def sync_sales_order(payload, request_id=None):
 		if customer_id:
 			customer = ShopifyCustomer(customer_id=customer_id)
 			if not customer.is_synced():
+				print(f"Syncing customer{order}", order.get("customer"))
 				customer.sync_customer(customer=shopify_customer)
 			else:
 				customer.update_existing_addresses(shopify_customer)
-
+		print("Items if not exsit to create items")
 		create_items_if_not_exist(order)
+		print("Items created if not exist")
 
 		setting = frappe.get_doc(SETTING_DOCTYPE)
+		
 		create_order(order, setting)
 	except Exception as e:
 		create_shopify_log(status="Error", exception=e, rollback=True)
@@ -67,7 +71,7 @@ def create_order(order, setting, company=None):
 
 	so = create_sales_order(order, setting, company)
 	if so:
-		if order.get("financial_status") == "paid":
+		if order.get("financial_status") == "PAID":
 			create_sales_invoice(order, setting, so)
 
 		if order.get("fulfillments"):
@@ -125,6 +129,7 @@ def create_sales_order(shopify_order, setting, company=None):
 			so.update({"company": company, "status": "Draft"})
 		so.flags.ignore_mandatory = True
 		so.flags.shopiy_order_json = json.dumps(shopify_order)
+		normalize_item_wise_tax_detail(so.taxes)
 		so.save(ignore_permissions=True)
 		so.submit()
 
@@ -133,6 +138,7 @@ def create_sales_order(shopify_order, setting, company=None):
 
 	else:
 		so = frappe.get_doc("Sales Order", so)
+	print(f"Sales Order {so.name} created for Shopify Order {shopify_order.get('id')}")
 
 	return so
 
@@ -168,6 +174,7 @@ def get_order_items(order_items, setting, delivery_date, taxes_inclusive):
 			)
 		else:
 			items = []
+		print(f"Item code: {item_code} Rate: {_get_item_price(shopify_item, taxes_inclusive)}")
 
 	return items
 
@@ -183,7 +190,7 @@ def _get_item_price(line_item, taxes_inclusive: bool) -> float:
 		return price - (total_discount / qty)
 
 	total_taxes = 0.0
-	for tax in line_item.get("tax_lines"):
+	for tax in line_item.get("tax_lines",[]):
 		total_taxes += flt(tax.get("price"))
 
 	return price - (total_taxes + total_discount) / qty
@@ -192,72 +199,139 @@ def _get_item_price(line_item, taxes_inclusive: bool) -> float:
 def _get_total_discount(line_item) -> float:
 	discount_allocations = line_item.get("discount_allocations") or []
 	return sum(flt(discount.get("amount")) for discount in discount_allocations)
+def consolidate_order_taxes(taxes):
+    """
+    Consolidate taxes by account_head.
+    Always returns a list of dicts and keeps item_wise_tax_detail as a dict here.
+    The caller must stringify item_wise_tax_detail before inserting into ERPNext.
+    """
+    tax_account_wise_data = {}
+    for tax in (taxes or []):
+        account_head = tax.get("account_head")
+        if not account_head:
+            # skip malformed rows
+            continue
+
+        if account_head not in tax_account_wise_data:
+            tax_account_wise_data[account_head] = {
+                "charge_type": "Actual",
+                "account_head": account_head,
+                "description": tax.get("description"),
+                "cost_center": tax.get("cost_center"),
+                "included_in_print_rate": tax.get("included_in_print_rate", 0),
+                "dont_recompute_tax": tax.get("dont_recompute_tax", 1),
+                "tax_amount": 0.0,
+                "item_wise_tax_detail": {},
+            }
+
+        entry = tax_account_wise_data[account_head]
+        entry["tax_amount"] = flt(entry.get("tax_amount", 0.0)) + flt(tax.get("tax_amount", 0.0))
+
+        # Merge item_wise_tax_detail if present (accept dict or JSON-string)
+        item_detail = tax.get("item_wise_tax_detail") or {}
+        if isinstance(item_detail, str):
+            try:
+                item_detail = json.loads(item_detail)
+            except Exception:
+                item_detail = {}
+        if isinstance(item_detail, dict):
+            entry["item_wise_tax_detail"].update(item_detail)
+
+    # return as list (ERPNext expects an iterable of dicts)
+    return list(tax_account_wise_data.values())
 
 
 def get_order_taxes(shopify_order, setting, items):
-	taxes = []
-	line_items = shopify_order.get("line_items")
+    """
+    Build taxes list for an order.
 
-	for line_item in line_items:
-		item_code = get_item_code(line_item)
-		for tax in line_item.get("tax_lines"):
-			taxes.append(
-				{
-					"charge_type": "Actual",
-					"account_head": get_tax_account_head(tax, charge_type="sales_tax"),
-					"description": (
-						get_tax_account_description(tax)
-						or f"{tax.get('title')} - {tax.get('rate') * 100.0:.2f}%"
-					),
-					"tax_amount": tax.get("price"),
-					"included_in_print_rate": 0,
-					"cost_center": setting.cost_center,
-					"item_wise_tax_detail": {item_code: [flt(tax.get("rate")) * 100, flt(tax.get("price"))]},
-					"dont_recompute_tax": 1,
-				}
-			)
+    IMPORTANT: ERPNext expects tax.item_wise_tax_detail to be a JSON STRING when it
+    reads tax rows. So we keep item_wise_tax_detail as dict while building, then
+    stringify all rows at the end.
+    """
+    taxes = []
+    line_items = shopify_order.get("line_items") or []
 
-	update_taxes_with_shipping_lines(
-		taxes,
-		shopify_order.get("shipping_lines"),
-		setting,
-		items,
-		taxes_inclusive=shopify_order.get("taxes_included"),
-	)
+    for line_item in line_items:
+        item_code = get_item_code(line_item)
+        for tax in (line_item.get("tax_lines") or []):
+            taxes.append(
+                {
+                    "charge_type": "Actual",
+                    "account_head": get_tax_account_head(tax, charge_type="sales_tax"),
+                    "description": (
+                        get_tax_account_description(tax)
+                        or f"{tax.get('title')} - {flt(tax.get('rate')) * 100.0:.2f}%"
+                    ),
+                    "tax_amount": flt(tax.get("price")),
+                    "included_in_print_rate": 0,
+                    "cost_center": setting.cost_center,                  
+                    "item_wise_tax_detail": {
+							item_code: {
+								"rate": flt(tax.get("rate")) * 100,
+								"tax_amount": flt(tax.get("price"))
+							}
+						},
 
-	if cint(setting.consolidate_taxes):
-		taxes = consolidate_order_taxes(taxes)
+					
+                    "dont_recompute_tax": 1,
+                }
+            )
 
-	for row in taxes:
-		tax_detail = row.get("item_wise_tax_detail")
-		if isinstance(tax_detail, dict):
-			row["item_wise_tax_detail"] = json.dumps(tax_detail)
+    # Update taxes with shipping lines (this function should append dicts similarly)
+    update_taxes_with_shipping_lines(
+        taxes,
+        shopify_order.get("shipping_lines") or [],
+        setting,
+        items,
+        taxes_inclusive=bool(shopify_order.get("taxes_included")),
+    )
 
-	return taxes
+    # Consolidate if requested (returns list)
+    if cint(setting.consolidate_taxes):
+        taxes = consolidate_order_taxes(taxes)
 
+    # ensure every row has item_wise_tax_detail as JSON string ---
+    normalized = []
+    for row in (taxes or []):
+      
+        r = dict(row)
 
-def consolidate_order_taxes(taxes):
-	tax_account_wise_data = {}
-	for tax in taxes:
-		account_head = tax["account_head"]
-		tax_account_wise_data.setdefault(
-			account_head,
-			{
-				"charge_type": "Actual",
-				"account_head": account_head,
-				"description": tax.get("description"),
-				"cost_center": tax.get("cost_center"),
-				"included_in_print_rate": 0,
-				"dont_recompute_tax": 1,
-				"tax_amount": 0,
-				"item_wise_tax_detail": {},
-			},
-		)
-		tax_account_wise_data[account_head]["tax_amount"] += flt(tax.get("tax_amount"))
-		if tax.get("item_wise_tax_detail"):
-			tax_account_wise_data[account_head]["item_wise_tax_detail"].update(tax["item_wise_tax_detail"])
+        detail = r.get("item_wise_tax_detail")
 
-	return tax_account_wise_data.values()
+      
+        if isinstance(detail, dict):
+            r["item_wise_tax_detail"] = json.dumps(detail)
+        elif isinstance(detail, list):
+          
+            converted = {}
+            for idx, entry in enumerate(detail):
+                if isinstance(entry, dict):
+                    key = entry.get("item_code") or entry.get("name") or f"row_{idx+1}"
+                    converted[key] = entry
+                else:
+                    converted[f"row_{idx+1}"] = {"tax": entry}
+            r["item_wise_tax_detail"] = json.dumps(converted)
+        elif isinstance(detail, str):
+            
+            try:
+                loaded = json.loads(detail)
+                if isinstance(loaded, dict):
+                    r["item_wise_tax_detail"] = json.dumps(loaded)
+                else:
+                
+                    r["item_wise_tax_detail"] = "{}"
+            except Exception:
+               
+                r["item_wise_tax_detail"] = "{}"
+        else:
+           
+            r["item_wise_tax_detail"] = "{}"
+
+        normalized.append(r)
+
+    return normalized
+
 
 
 def get_tax_account_head(tax, charge_type: Literal["shipping", "sales_tax"] | None = None):
@@ -341,15 +415,17 @@ def update_taxes_with_shipping_lines(taxes, shipping_lines, setting, items, taxe
 					"tax_amount": tax["price"],
 					"cost_center": setting.cost_center,
 					"item_wise_tax_detail": {
-						setting.shipping_item: [flt(tax.get("rate")) * 100, flt(tax.get("price"))]
-					}
+							setting.shipping_item: {
+								"rate": flt(tax.get("rate")) * 100,
+								"tax_amount": flt(tax.get("price"))
+							}
+						}
+
 					if shipping_as_item
 					else {},
 					"dont_recompute_tax": 1,
 				}
 			)
-
-
 def get_sales_order(order_id):
 	"""Get ERPNext sales order using shopify order id."""
 	sales_order = frappe.db.get_value("Sales Order", filters={ORDER_ID_FIELD: order_id})
@@ -401,48 +477,22 @@ def cancel_order(payload, request_id=None):
 		create_shopify_log(status="Success")
 
 
-
-
-
 @temp_shopify_session
 def sync_old_orders():
-    print("Syncing old orders from Shopify...")
-    frappe.logger().info("Syncing old orders from Shopify...")
+	shopify_setting = frappe.get_cached_doc(SETTING_DOCTYPE)
+	if not cint(shopify_setting.sync_old_orders):
+		return
 
-    # FIXED: correct indentation
-    shopify_setting = frappe.get_cached_doc(SETTING_DOCTYPE)
-    print("sync_old_orders flag:", shopify_setting.sync_old_orders)
+	orders = _fetch_old_orders(shopify_setting.old_orders_from, shopify_setting.old_orders_to)
 
-    # Only run if toggle is ON
-    if not cint(shopify_setting.sync_old_orders):
-        frappe.logger().info("Sync old orders toggle is OFF")
-        return
+	for order in orders:
+		log = create_shopify_log(
+			method=EVENT_MAPPER["orders/create"], request_data=json.dumps(order), make_new=True
+		)
+		sync_sales_order(order, request_id=log.name)
 
-  
-    frappe.logger().info(
-        f"Fetching orders between {shopify_setting.old_orders_from} and {shopify_setting.old_orders_to}"
-    )
-    print(f"Fetching orders between {shopify_setting.old_orders_from} and {shopify_setting.old_orders_to}")
-
-    
-    orders = list(_fetch_old_orders(shopify_setting.old_orders_from, shopify_setting.old_orders_to))
-    frappe.logger().info(f"Fetched {len(orders)} old orders from Shopify")
-    print(f"Fetched {len(orders)} old orders from Shopify")
-
-    for order in orders:
-        log = create_shopify_log(
-            method=EVENT_MAPPER["orders/create"],
-            request_data=json.dumps(order),
-            make_new=True
-        )
-        sync_sales_order(order, request_id=log.name)
-
-    shopify_setting = frappe.get_doc(SETTING_DOCTYPE)
-    shopify_setting.sync_old_orders = 0
-    shopify_setting.save()
-    frappe.logger().info("Old order sync completed successfully.")
-    print("Old order sync completed successfully.")
-
+	shopify_setting = frappe.get_doc(SETTING_DOCTYPE)
+	shopify_setting.sync_old_orders = 0
 
 def _fetch_old_orders(from_time, to_time, limit=50):
     print("Fetching old orders from Shopify...")
@@ -472,13 +522,53 @@ def _fetch_old_orders(from_time, to_time, limit=50):
                     id
                     name
                     createdAt
+                    updatedAt
+                    processedAt
+                    cancelledAt
+                    closedAt
+                    confirmed
+                    test
                     displayFinancialStatus
                     displayFulfillmentStatus
                     taxesIncluded
+                    currencyCode
+                    note
+                    tags
+                    cancelReason
+                    totalWeight
                     totalPriceSet {
                         presentmentMoney {
                             amount
+                            currencyCode
                         }
+                    }
+                    totalDiscountsSet {
+                        presentmentMoney {
+                            amount
+                            currencyCode
+                        }
+                    }
+                    currentSubtotalPriceSet {
+                        presentmentMoney {
+                            amount
+                            currencyCode
+                        }
+                    }
+                    totalOutstandingSet {
+                        presentmentMoney {
+                            amount
+                            currencyCode
+                        }
+                    }
+                    totalShippingPriceSet {
+                        presentmentMoney {
+                            amount
+                            currencyCode
+                        }
+                    }
+                    totalTipReceived {
+                        amount
+                        currencyCode
                     }
                     customer {
                         id
@@ -486,6 +576,20 @@ def _fetch_old_orders(from_time, to_time, limit=50):
                         firstName
                         lastName
                         phone
+                        state
+                        taxExempt
+                        taxExemptions
+                        emailMarketingConsent {
+                            consentUpdatedAt
+                            marketingOptInLevel
+                            marketingState
+                        }
+                        smsMarketingConsent {
+                            consentCollectedFrom
+                            consentUpdatedAt
+                            marketingOptInLevel
+                            marketingState
+                        }
                         defaultAddress {
                             id
                             firstName
@@ -548,6 +652,49 @@ def _fetch_old_orders(from_time, to_time, limit=50):
                             }
                         }
                     }
+                    lineItems(first: 50) {
+                        edges {
+                            node {
+                                id
+                                name
+                                quantity
+                                sku
+                                vendor
+                                taxable
+                                currentQuantity
+                                fulfillableQuantity
+                                variant {
+                                    id
+                                    title
+                                    inventoryItem {
+                                        id
+                                        tracked
+                                    }
+                                }
+                                product {
+                                    id
+                                }
+                                discountAllocations {
+                                    allocatedAmountSet {
+                                        presentmentMoney {
+                                            amount
+                                            currencyCode
+                                        }
+                                    }
+                                }
+                                totalDiscountSet {
+                                    presentmentMoney {
+                                        amount
+                                        currencyCode
+                                    }
+                                }
+                                fulfillmentService {
+                                    serviceName
+                                    type
+                                }
+                            }
+                        }
+                    }
                     fulfillments(first: 10) {
                         id
                         status
@@ -571,18 +718,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
                             }
                         }
                     }
-                    lineItems(first: 100) {
-                        nodes {
-                            id
-                            name
-                            quantity
-                            sku
-                            product {
-                                id
-                                title
-                            }
-                        }
-                    }
                 }
             }
             pageInfo {
@@ -601,7 +736,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
     while has_next_page:
         frappe.logger().info(f"Querying Shopify with cursor: {cursor}")
         print(f"Querying Shopify with cursor: {cursor}, {limit}")
-
         variables = {"query": search_query, "limit": limit, "cursor": cursor}
         response = json.loads(GraphQL().execute(query, variables))
         print("GraphQL response:", json.dumps(response, indent=2))
@@ -619,23 +753,94 @@ def _fetch_old_orders(from_time, to_time, limit=50):
         orders_data = response.get("data", {}).get("orders", {})
         for edge in orders_data.get("edges", []):
             node = edge["node"]
+            customer = node.get("customer") or {}
+            customer_id = customer.get("id")
+            if customer_id:			  
+              customer_id = int(customer_id.split("/")[-1])
+            else:
+              customer_id = None
+			
+            # --- Normalize GraphQL → REST-like format ---
+            def money_amount(obj):
+                return obj.get("presentmentMoney", {}).get("amount", "0.0") if obj else "0.0"
 
-            # Normalize GraphQL → REST-like format
-            node["line_items"] = []
-            for li in node.get("lineItems", {}).get("nodes", []):
-                product_gid = li.get("product", {}).get("id")
-                product_id = product_gid.split("/")[-1] if product_gid else None
 
-                node["line_items"].append({
-                    "id": li.get("id"),
-                    "name": li.get("name"),
-                    "quantity": li.get("quantity"),
-                    "sku": li.get("sku"),
-                    "product_id": product_id,
-                })
+
+            normalized_order = {
+                "id": int(node["id"].split("/")[-1]),
+                "admin_graphql_api_id": node["id"],
+                "name": node.get("name"),
+                "order_number": int(node.get("name", "#0").replace("#", "")),
+                "email": customer.get("email"),
+                "phone": customer.get("phone"),
+                "currency": node.get("currencyCode"),
+                "financial_status": node.get("displayFinancialStatus"),
+                "fulfillment_status": node.get("displayFulfillmentStatus"),
+                "total_price": money_amount(node.get("totalPriceSet")),
+                "subtotal_price": money_amount(node.get("currentSubtotalPriceSet")),
+                "total_discounts": money_amount(node.get("totalDiscountsSet")),
+                "total_tax": money_amount(node.get("totalTaxSet")),
+                "total_weight": node.get("totalWeight"),
+                "taxes_included": node.get("taxesIncluded"),
+                "confirmed": node.get("confirmed"),
+                "test": node.get("test"),
+                "created_at": node.get("createdAt"),
+                "updated_at": node.get("updatedAt"),
+                "processed_at": node.get("processedAt"),
+                "cancelled_at": node.get("cancelledAt"),
+                "closed_at": node.get("closedAt"),
+                "source_name": node.get("sourceName", None),
+                "tags": node.get("tags", []),
+                "note": node.get("note"),
+                "billing_address": node.get("billingAddress", {}),
+                "shipping_address": node.get("shippingAddress", {}),
+                "customer": {
+                    "id":customer_id,
+                    "first_name": customer.get("firstName"),
+                    "last_name": customer.get("lastName"),
+                    "email": customer.get("email"),
+                    "phone": customer.get("phone"),
+                    "tags": customer.get("tags", ""),
+                    "tax_exempt": customer.get("taxExempt", False),
+                    "currency": node.get("currencyCode"),
+                    "default_address": customer.get("defaultAddress", {})
+                },
+                "line_items": [],
+                "fulfillments": [],
+                "shipping_lines": [],
+                "discount_applications": [],
+                "payment_terms": None,
+                "refunds": []
+            }
+
+            # Normalize line items
+            for li_edge in node.get("lineItems", {}).get("edges", []):
+                li = li_edge.get("node")
+                if li:
+                    product_gid = li.get("product", {}).get("id")
+                    product_id = int(product_gid.split("/")[-1]) if product_gid else None
+
+                    normalized_order["line_items"].append({
+                        "id": int(li.get("id", "").split("/")[-1]) if li.get("id") else None,
+                        "admin_graphql_api_id": li.get("id"),
+                        "name": li.get("name"),
+                        "quantity": li.get("quantity"),
+                        "sku": li.get("sku"),
+                        "vendor": li.get("vendor"),
+                        "taxable": li.get("taxable"),
+                        "current_quantity": li.get("currentQuantity"),
+                        "fulfillable_quantity": li.get("fulfillableQuantity"),
+                        "fulfillment_service": li.get("fulfillmentService", {}).get("serviceName"),
+                        "product_exists": True,
+                        "variant_id": int(li.get("variant", {}).get("id", "").split("/")[-1]) if li.get("variant") else None,
+                        "variant_title": li.get("variant", {}).get("title") if li.get("variant") else None,
+                        "product_id": product_id,
+                        "discount_allocations": li.get("discountAllocations", []),
+                        "total_discount": money_amount(li.get("totalDiscountSet"))
+                    })
 
             total_orders += 1
-            yield node
+            yield normalized_order
 
         page_info = orders_data.get("pageInfo", {})
         has_next_page = page_info.get("hasNextPage")
