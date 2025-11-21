@@ -33,12 +33,11 @@ shopify.ProductImporter = class {
 		const jobs = await frappe.db.get_list("RQ Job", {
 			filters: { status: ("in", ("queued", "started")) },
 		});
-	
+
 		this.syncRunning =
 			jobs.find(
 				(job) => job.job_name == "shopify.job.sync.all.products"
 			) !== undefined;
-		
 
 		if (this.syncRunning) {
 			this.toggleSyncAllButton();
@@ -168,17 +167,17 @@ shopify.ProductImporter = class {
 				message: { products, nextCursor, prevCursor, pageInfo },
 			} = await frappe.call({
 				method: "ecommerce_integrations.shopify.page.shopify_import_products.shopify_import_products.get_shopify_products",
-				args: { cursor, direction },  
+				args: { cursor, direction },
 			});
 			this.nextURL = nextCursor;
 			this.prevURL = prevCursor;
-				
+
 			this.hasNextPage = pageInfo?.hasNextPage ?? false;
 			this.hasPreviousPage = pageInfo?.hasPreviousPage ?? false;
 
-		// Enable/disable buttons based on page info
-		$(".btn-next").prop("disabled", !this.hasNextPage);
-		$(".btn-prev").prop("disabled", !this.hasPreviousPage);
+			// Enable/disable buttons based on page info
+			$(".btn-next").prop("disabled", !this.hasNextPage);
+			$(".btn-prev").prop("disabled", !this.hasPreviousPage);
 
 			const shopifyProducts = products.map((product) => ({
 				// 'Image': product.image && product.image.src && `<img style="height: 50px" src="${product.image.src}">`,
@@ -289,57 +288,58 @@ shopify.ProductImporter = class {
 	}
 
 	async switchPage({ currentTarget }) {
-	const _this = $(currentTarget);
+		const _this = $(currentTarget);
 
-	$(".btn-paginate").prop("disabled", true);
-	this.shopifyProductTable.showToastMessage("Loading...");
+		$(".btn-paginate").prop("disabled", true);
+		this.shopifyProductTable.showToastMessage("Loading...");
 
-	const isNext = _this.hasClass("btn-next");
-	const cursor = isNext ? this.nextURL : this.prevURL;
+		const isNext = _this.hasClass("btn-next");
+		const cursor = isNext ? this.nextURL : this.prevURL;
 
+		// Prevent invalid navigation
+		if (isNext && !this.hasNextPage) {
+			this.shopifyProductTable.clearToastMessage();
+			frappe.show_alert({
+				message: __("No more next pages available."),
+				indicator: "orange",
+			});
+			$(".btn-next").prop("disabled", true);
+			$(".btn-paginate").prop("disabled", false);
+			return;
+		}
 
-	// Prevent invalid navigation
-	if (isNext && !this.hasNextPage) {
-		this.shopifyProductTable.clearToastMessage();
-		frappe.show_alert({
-			message: __("No more next pages available."),
-			indicator: "orange",
-		});
-		$(".btn-next").prop("disabled", true);
+		if (!isNext && !this.hasPreviousPage) {
+			this.shopifyProductTable.clearToastMessage();
+			frappe.show_alert({
+				message: __("No more previous pages available."),
+				indicator: "orange",
+			});
+			$(".btn-prev").prop("disabled", true);
+			$(".btn-paginate").prop("disabled", false);
+			return;
+		}
+
+		if (!cursor) {
+			this.shopifyProductTable.clearToastMessage();
+			frappe.show_alert({
+				message: __("No valid cursor available."),
+				indicator: "orange",
+			});
+			$(".btn-paginate").prop("disabled", false);
+			return;
+		}
+
+		// Fetch products
+		const newProducts = await this.fetchShopifyProducts(
+			cursor,
+			isNext ? "next" : "prev"
+		);
+		this.shopifyProductTable.refresh(newProducts);
+
+		// Re-enable buttons
 		$(".btn-paginate").prop("disabled", false);
-		return;
-	}
-
-	if (!isNext && !this.hasPreviousPage) {
 		this.shopifyProductTable.clearToastMessage();
-		frappe.show_alert({
-			message: __("No more previous pages available."),
-			indicator: "orange",
-		});
-		$(".btn-prev").prop("disabled", true);
-		$(".btn-paginate").prop("disabled", false);
-		return;
 	}
-
-	if (!cursor) {
-		this.shopifyProductTable.clearToastMessage();
-		frappe.show_alert({
-			message: __("No valid cursor available."),
-			indicator: "orange",
-		});
-		$(".btn-paginate").prop("disabled", false);
-		return;
-	}
-
-	// Fetch products
-	const newProducts = await this.fetchShopifyProducts(cursor, isNext ? "next" : "prev");
-	this.shopifyProductTable.refresh(newProducts);
-
-	// Re-enable buttons
-	$(".btn-paginate").prop("disabled", false);
-	this.shopifyProductTable.clearToastMessage();
-}
-
 
 	syncAll() {
 		this.checkSyncStatus();
@@ -366,8 +366,6 @@ shopify.ProductImporter = class {
 		const _syncedCounter = $("#count-products-synced");
 		const _erpnextCounter = $("#count-products-erpnext");
 
-		
-
 		frappe.realtime.on(
 			"shopify.key.sync.all.products",
 			({ message, synced, done, error }) => {
@@ -375,22 +373,16 @@ shopify.ProductImporter = class {
 				_log.append(message);
 				_log.scrollTop(_log[0].scrollHeight);
 
-
-
-				if (synced){
+				if (synced) {
 					this.updateSyncedCount(_syncedCounter, _erpnextCounter);
-				}	
-				
-				
-			
+				}
+
 				if (done) {
 					frappe.realtime.off("shopify.key.sync.all.products");
 					this.toggleSyncAllButton(false);
 					this.fetchProductCount();
 					this.syncRunning = false;
 				}
-				
-
 			}
 		);
 	}
@@ -414,5 +406,4 @@ shopify.ProductImporter = class {
 		_syncedCounter.text(_synced + 1);
 		_erpnextCounter.text(_erpnext + 1);
 	}
-
 };
