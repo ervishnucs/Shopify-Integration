@@ -6,22 +6,24 @@ MODULE_NAME = "shopify"
 SETTING_DOCTYPE = "Shopify Setting"
 OLD_SETTINGS_DOCTYPE = "Shopify Settings"
 
-API_VERSION = "2024-10"
+API_VERSION = "2025-04"
 
 WEBHOOK_EVENTS = [
-	"orders/create",
-	"orders/paid",
-	"orders/fulfilled",
-	"orders/cancelled",
-	"orders/partially_fulfilled",
+    "ORDERS_CANCELLED",
+    "ORDERS_CREATE",
+    "ORDERS_FULFILLED",
+    "ORDERS_PAID", 
+    "ORDERS_PARTIALLY_FULFILLED",
+ 
+
 ]
 
 EVENT_MAPPER = {
-	"orders/create": "ecommerce_integrations.shopify.order.sync_sales_order",
-	"orders/paid": "ecommerce_integrations.shopify.invoice.prepare_sales_invoice",
-	"orders/fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
-	"orders/cancelled": "ecommerce_integrations.shopify.order.cancel_order",
-	"orders/partially_fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
+    "orders/create": "ecommerce_integrations.shopify.order.sync_sales_order",
+    "orders/paid": "ecommerce_integrations.shopify.invoice.prepare_sales_invoice",
+    "orders/fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
+    "orders/cancelled": "ecommerce_integrations.shopify.order.cancel_order",
+    "orders/partially_fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
 }
 
 SHOPIFY_VARIANTS_ATTR_LIST = ["option1", "option2", "option3"]
@@ -39,7 +41,7 @@ ORDER_ITEM_DISCOUNT_FIELD = "shopify_item_discount"
 ITEM_SELLING_RATE_FIELD = "shopify_selling_rate"
 
 # ERPNext already defines the default UOMs from Shopify but names are different
-WEIGHT_TO_ERPNEXT_UOM_MAP ={
+WEIGHT_TO_ERPNEXT_UOM_MAP = {
     "KILOGRAMS": "Kg",
     "GRAMS": "Gram",
     "POUNDS": "Lb",
