@@ -6,4 +6,4 @@ from frappe.model.document import Document
 
 
 class ZenotiErrorLogs(Document):
-    pass
+	pass
