@@ -6,4 +6,4 @@ from frappe.model.document import Document
 
 
 class ZenotiCategory(Document):
-    pass
+	pass
