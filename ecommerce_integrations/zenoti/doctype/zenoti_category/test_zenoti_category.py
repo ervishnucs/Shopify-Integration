@@ -6,4 +6,4 @@ import unittest
 
 
 class TestZenotiCategory(unittest.TestCase):
-	pass
+    pass
