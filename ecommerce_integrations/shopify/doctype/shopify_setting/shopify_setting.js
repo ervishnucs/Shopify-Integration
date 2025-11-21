@@ -28,7 +28,7 @@ frappe.ui.form.on("Shopify Setting", {
 						if (!r.exc) {
 							frappe.msgprint(
 								__(
-									"Old order sync has started in the background."
+									"Synced Orders"
 								)
 							);
 						}
