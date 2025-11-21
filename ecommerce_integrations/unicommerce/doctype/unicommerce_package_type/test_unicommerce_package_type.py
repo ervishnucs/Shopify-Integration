@@ -6,4 +6,4 @@ import unittest
 
 
 class TestUnicommercePackageType(unittest.TestCase):
-	pass
+    pass
