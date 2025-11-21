@@ -1,18 +1,19 @@
 import datetime
-from time import process_time
 import json
-from unittest import result
-import requests
-import time
 import os
-from rq import get_current_job
+import time
+from time import process_time
+from unittest import result
 
 import frappe
-from shopify import GraphQL
+import requests
 from frappe.exceptions import UniqueValidationError
+from rq import get_current_job
+from shopify import GraphQL
 
-
-from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import ecommerce_item
+from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
+	ecommerce_item,
+)
 from ecommerce_integrations.shopify.connection import temp_shopify_session
 from ecommerce_integrations.shopify.constants import MODULE_NAME
 from ecommerce_integrations.shopify.product import ShopifyProduct
@@ -21,78 +22,65 @@ from ecommerce_integrations.shopify.utils import create_shopify_log
 # constants
 SYNC_JOB_NAME = "shopify.job.sync.all.products"
 REALTIME_KEY = "shopify.key.sync.all.products"
-TEMP_DIR=frappe.get_site_path("private", "temp")
+TEMP_DIR = frappe.get_site_path("private", "temp")
 os.makedirs(TEMP_DIR, exist_ok=True)
 
 
 @frappe.whitelist()
 def get_shopify_products(cursor=None, direction="next"):
-    
-    shopify_products = fetch_all_products(cursor=cursor, direction=direction)
-    print(f"cursor={cursor}, direction={direction}")
-    return shopify_products
+	shopify_products = fetch_all_products(cursor=cursor, direction=direction)
+	print(f"cursor={cursor}, direction={direction}")
+	return shopify_products
 
 
 def fetch_all_products(cursor=None, direction="next"):
-    """Fetch paginated Shopify products."""
+	"""Fetch paginated Shopify products."""
 
-    response = _fetch_products_from_shopify(cursor=cursor, direction=direction)
-    products_data = response.get("products", [])
-    page_info = response.get("pageInfo", {})
+	response = _fetch_products_from_shopify(cursor=cursor, direction=direction)
+	products_data = response.get("products", [])
+	page_info = response.get("pageInfo", {})
 
-    products = []
+	products = []
 
-    for product in products_data:       
-        product["synced"] = is_synced(product["id"])
-        products.append(product)
+	for product in products_data:
+		product["synced"] = is_synced(product["id"])
+		products.append(product)
 
-
-
-
-
-
-
-    return {
-        "products": products,
-        "nextCursor": page_info.get("endCursor"),
-        "prevCursor": page_info.get("startCursor"),
-         "pageInfo": {
-            "hasNextPage": page_info.get("hasNextPage", False),
-            "hasPreviousPage": page_info.get("hasPreviousPage", False),
-        },
-    }
-
-
-
-
-
-
+	return {
+		"products": products,
+		"nextCursor": page_info.get("endCursor"),
+		"prevCursor": page_info.get("startCursor"),
+		"pageInfo": {
+			"hasNextPage": page_info.get("hasNextPage", False),
+			"hasPreviousPage": page_info.get("hasPreviousPage", False),
+		},
+	}
 
 
 @temp_shopify_session
 def _fetch_products_from_shopify(cursor=None, direction="next", limit=20):
-    """
-    Fetch products from Shopify with bidirectional pagination (forward/backward).
+	"""
+	Fetch products from Shopify with bidirectional pagination (forward/backward).
 
-    Args:
-        cursor (str): Cursor for pagination.
-        direction (str): 'next' for forward, 'prev' for backward pagination.
-        limit (int): Number of products per page.
+	Args:
+	    cursor (str): Cursor for pagination.
+	    direction (str): 'next' for forward, 'prev' for backward pagination.
+	    limit (int): Number of products per page.
 
-    Returns:
-        dict: {
-            "products": [...],
-            "pageInfo": {
-                "hasNextPage": bool,
-                "hasPreviousPage": bool,
-                "startCursor": str,
-                "endCursor": str
-            }
-        }
-    """
+	Returns:
+	    dict: {
+	        "products": [...],
+	        "pageInfo": {
+	            "hasNextPage": bool,
+	            "hasPreviousPage": bool,
+	            "startCursor": str,
+	            "endCursor": str
+	        }
+	    }
+	"""
 
-    if direction == "prev":
-        query = """
+	if direction == "prev":
+		query = """
         query ($last: Int!, $before: String) {
           products(last: $last, before: $before) {
             edges {
@@ -120,9 +108,9 @@ def _fetch_products_from_shopify(cursor=None, direction="next", limit=20):
           }
         }
         """
-        variables = {"last": limit, "before": cursor if cursor else None}
-    else:
-        query = """
+		variables = {"last": limit, "before": cursor if cursor else None}
+	else:
+		query = """
         query ($first: Int!, $after: String) {
           products(first: $first, after: $after) {
             edges {
@@ -150,48 +138,40 @@ def _fetch_products_from_shopify(cursor=None, direction="next", limit=20):
           }
         }
         """
-        variables = {"first": limit, "after": cursor if cursor else None}
+		variables = {"first": limit, "after": cursor if cursor else None}
 
-   
-    response = GraphQL().execute(query, variables=variables)
-    response_dict = json.loads(response)
-    products_data = response_dict.get("data", {}).get("products", {})
+	response = GraphQL().execute(query, variables=variables)
+	response_dict = json.loads(response)
+	products_data = response_dict.get("data", {}).get("products", {})
 
-   
-    edges = products_data.get("edges", [])
-    products = []
+	edges = products_data.get("edges", [])
+	products = []
 
-    for edge in edges:
-        node = edge.get("node", {})
+	for edge in edges:
+		node = edge.get("node", {})
 
-        
-        product_id = node.get("id", "").split("/")[-1]
+		product_id = node.get("id", "").split("/")[-1]
 
-        variants = []
-        for v in node.get("variants", {}).get("edges", []):
-            variant_node = v.get("node", {})
-            variant_id = variant_node.get("id", "").split("/")[-1]
-            variants.append({
-                "id": variant_id,
-                "title": variant_node.get("title"),
-                "sku": variant_node.get("sku"),
-            })
+		variants = []
+		for v in node.get("variants", {}).get("edges", []):
+			variant_node = v.get("node", {})
+			variant_id = variant_node.get("id", "").split("/")[-1]
+			variants.append(
+				{
+					"id": variant_id,
+					"title": variant_node.get("title"),
+					"sku": variant_node.get("sku"),
+				}
+			)
 
-        products.append({
-            "id": product_id,
-            "title": node.get("title"),
-            "variants": variants
-        })
+		products.append({"id": product_id, "title": node.get("title"), "variants": variants})
 
-    page_info = products_data.get("pageInfo", {})
-   
+	page_info = products_data.get("pageInfo", {})
 
-    return {
-        "products": products,
-        "pageInfo": page_info,
-    }
-
-
+	return {
+		"products": products,
+		"pageInfo": page_info,
+	}
 
 
 @frappe.whitelist()
@@ -213,18 +193,18 @@ def get_product_count():
 
 @temp_shopify_session
 def get_shopify_product_count():
-    query = """
+	query = """
     {
       productsCount {
         count
       }
     }
     """
-    response = GraphQL().execute(query)
-    response_dict = json.loads(response)
-    data = response_dict.get("data", {}).get("productsCount", {})
-    count = data.get("count", 0)
-    return count
+	response = GraphQL().execute(query)
+	response_dict = json.loads(response)
+	data = response_dict.get("data", {}).get("productsCount", {})
+	count = data.get("count", 0)
+	return count
 
 
 @frappe.whitelist()
@@ -232,12 +212,12 @@ def sync_product(product):
 	try:
 		shopify_product = ShopifyProduct(product)
 		shopify_product.sync_product()
-          
+
 		return True
-     
+
 	except Exception:
 		frappe.db.rollback()
-          
+
 		return False
 
 
@@ -248,19 +228,17 @@ def resync_product(product):
 
 @temp_shopify_session
 def _resync_product(product):
-    """
-    Resync a specific Shopify product using GraphQL.
-    Automatically cleans gid:// IDs and fetches product + variants via GraphQL.
-    """
+	"""
+	Resync a specific Shopify product using GraphQL.
+	Automatically cleans gid:// IDs and fetches product + variants via GraphQL.
+	"""
 
-    savepoint = "shopify_resync_product"
+	savepoint = "shopify_resync_product"
 
-    try:
-        
-        product_id = str(product).split("/")[-1]
+	try:
+		product_id = str(product).split("/")[-1]
 
-        
-        query = """
+		query = """
         query ($id: ID!) {
           product(id: $id) {
             id
@@ -277,48 +255,34 @@ def _resync_product(product):
         }
         """
 
-        variables = {
-            "id": f"gid://shopify/Product/{product_id}"
-        }
+		variables = {"id": f"gid://shopify/Product/{product_id}"}
 
-        
-        response = GraphQL().execute(query, variables=variables)
-        response_dict = json.loads(response)
-        product_data = response_dict.get("data", {}).get("product")
+		response = GraphQL().execute(query, variables=variables)
+		response_dict = json.loads(response)
+		product_data = response_dict.get("data", {}).get("product")
 
-        if not product_data:
-            publish(f"❌ Product {product_id} not found in Shopify.", error=True)
-            return False
+		if not product_data:
+			publish(f"❌ Product {product_id} not found in Shopify.", error=True)
+			return False
 
-        frappe.db.savepoint(savepoint)
+		frappe.db.savepoint(savepoint)
 
-        
-        for variant_edge in product_data.get("variants", {}).get("edges", []):
-            variant_node = variant_edge.get("node", {})
-            variant_id = variant_node.get("id", "").split("/")[-1]
+		for variant_edge in product_data.get("variants", {}).get("edges", []):
+			variant_node = variant_edge.get("node", {})
+			variant_id = variant_node.get("id", "").split("/")[-1]
 
-            shopify_product = ShopifyProduct(product_id, variant_id=variant_id)
-            shopify_product.sync_product()
+			shopify_product = ShopifyProduct(product_id, variant_id=variant_id)
+			shopify_product.sync_product()
 
-            publish(f"✅ Synced variant {variant_id} for product {product_id}", synced=True)
+			publish(f"✅ Synced variant {variant_id} for product {product_id}", synced=True)
 
-        return True
+		return True
 
-    except Exception as e:
-        frappe.log_error(f"Shopify Resync Error: {e}", "Shopify Product Resync")
-        frappe.db.rollback(save_point=savepoint)
-        publish(f"❌ Error resyncing product {product}: {e}", error=True)
-        return False
-
-
-
-
-
-
-
-
-
-
+	except Exception as e:
+		frappe.log_error(f"Shopify Resync Error: {e}", "Shopify Product Resync")
+		frappe.db.rollback(save_point=savepoint)
+		publish(f"❌ Error resyncing product {product}: {e}", error=True)
+		return False
 
 
 def is_synced(product):
@@ -327,49 +291,44 @@ def is_synced(product):
 
 @frappe.whitelist()
 def import_all_products():
-    """Entry point: decide between realtime or bulk sync"""
-    counts = get_product_count()
-    total_shopify = counts.get("shopifyCount", 0)
-    publish(f"Starting import of {total_shopify} products from Shopify...")
+	"""Entry point: decide between realtime or bulk sync"""
+	counts = get_product_count()
+	total_shopify = counts.get("shopifyCount", 0)
+	publish(f"Starting import of {total_shopify} products from Shopify...")
 
-    if total_shopify > 2000:
-        start_bulk_import()
+	if total_shopify > 2000:
+		start_bulk_import()
 
-        
-        
-    else:
-        frappe.enqueue(
-        queue_sync_all_products,
-        queue="long",
-        job_name=SYNC_JOB_NAME,
-        key=REALTIME_KEY,
+	else:
+		frappe.enqueue(
+			queue_sync_all_products,
+			queue="long",
+			job_name=SYNC_JOB_NAME,
+			key=REALTIME_KEY,
+			timeout=360,
+		)
+		# Run directly (faster) for small stores
 
-        timeout=360,
-    )
-        # Run directly (faster) for small stores
+
 def start_bulk_import():
-    """Start a bulk import and monitor it"""
-    publish("⚡ Starting Shopify bulk operation...")
-    start_bulk_product_job()
+	"""Start a bulk import and monitor it"""
+	publish("⚡ Starting Shopify bulk operation...")
+	start_bulk_product_job()
 
-
-    frappe.enqueue(
-        monitor_bulk_job,
-        queue="long",
-        job_name=SYNC_JOB_NAME,
-        key=REALTIME_KEY,
-        is_async=False,
-        timeout=8600000,
-    )
-
-        
- 
+	frappe.enqueue(
+		monitor_bulk_job,
+		queue="long",
+		job_name=SYNC_JOB_NAME,
+		key=REALTIME_KEY,
+		is_async=False,
+		timeout=8600000,
+	)
 
 
 @temp_shopify_session
 def start_bulk_product_job():
-    """Start a Shopify bulk operation to fetch all products"""
-    query = """
+	"""Start a Shopify bulk operation to fetch all products"""
+	query = """
     mutation {
       bulkOperationRunQuery(
         query: \"""
@@ -379,7 +338,7 @@ def start_bulk_product_job():
               node {
                 id
                 title
-                
+
               }
             }
           }
@@ -397,18 +356,17 @@ def start_bulk_product_job():
       }
     }
     """
-    response = json.loads(GraphQL().execute(query))
-    print("BulkOperation response:", response)
-    if response.get("data", {}).get("bulkOperationRunQuery", {}).get("userErrors"):
-        print("User Errors:", response["data"]["bulkOperationRunQuery"]["userErrors"])
-    return response
-
+	response = json.loads(GraphQL().execute(query))
+	print("BulkOperation response:", response)
+	if response.get("data", {}).get("bulkOperationRunQuery", {}).get("userErrors"):
+		print("User Errors:", response["data"]["bulkOperationRunQuery"]["userErrors"])
+	return response
 
 
 @temp_shopify_session
 def check_bulk_status():
-    """Check current bulk operation status"""
-    query = """
+	"""Check current bulk operation status"""
+	query = """
     {
       currentBulkOperation {
         id
@@ -421,178 +379,180 @@ def check_bulk_status():
       }
     }
     """
-    response = json.loads(GraphQL().execute(query))
-    print("CurrentBulkOperation response:", response)
-    return response.get("data", {}).get("currentBulkOperation")
+	response = json.loads(GraphQL().execute(query))
+	print("CurrentBulkOperation response:", response)
+	return response.get("data", {}).get("currentBulkOperation")
+
 
 def monitor_bulk_job(**kwargs):
-    """Monitor Shopify bulk job until completion"""
-    publish("⏳ Waiting for Shopify bulk job to complete...")
+	"""Monitor Shopify bulk job until completion"""
+	publish("⏳ Waiting for Shopify bulk job to complete...")
 
-    max_attempts = 120
-    attempt = 0
+	max_attempts = 120
+	attempt = 0
 
+	while attempt < max_attempts:
+		info = check_bulk_status()
+		job = get_current_job()
+		if not info:
+			publish("⚠️ No active bulk operation found.", error=True)
+			create_shopify_log(
+				status="Error",
+				message="No active bulk operation found.",
+				method="monitor_bulk_job",
+			)
+			return
 
-    while attempt < max_attempts:
-        info = check_bulk_status()
-        job = get_current_job()
-        if not info:
-            publish("⚠️ No active bulk operation found.", error=True)
-            create_shopify_log(
-                status="Error",
-                message="No active bulk operation found.",
-                method="monitor_bulk_job",
-            )
-            return
+		status = info.get("status")
+		count = int(info.get("objectCount", 0))
 
-        status = info.get("status")
-        count = int(info.get("objectCount", 0))
+		if status == "COMPLETED":
+			publish(f"✅ Bulk job completed! Processing {count} products...")
+			print(f"Bulk job completed! Processing {count} products...")
+			bulk_id = info.get("id")
+			url = info.get("url")
+			local_file = download_bulk_file(url, bulk_id)
 
-        if status == "COMPLETED":
-            publish(f"✅ Bulk job completed! Processing {count} products...")
-            print(f"Bulk job completed! Processing {count} products...")
-            bulk_id = info.get("id")
-            url = info.get("url")
-            local_file = download_bulk_file(url, bulk_id)
+			# Process the file in batches
+			synced, failed = process_bulk_file_from_disk(local_file, bulk_id)
+			publish(f"🎉 Bulk sync completed. Synced: {synced}, Failed: {failed}")
+			create_shopify_log(
+				status="Success",
+				message="Bulk sync completed",
+				method="monitor_bulk_job",
+			)
 
-            # Process the file in batches
-            synced, failed = process_bulk_file_from_disk(local_file, bulk_id)
-            publish(f"🎉 Bulk sync completed. Synced: {synced}, Failed: {failed}")
-            create_shopify_log(
-                status="Success",
-                message=f"Bulk sync completed",
-                method="monitor_bulk_job",
-            )
-            
-            print("Deleting job:", job)
-            if job:
-                is_job_deleted = job.delete()
-                print("Job deleted:", is_job_deleted)
-            
+			print("Deleting job:", job)
+			if job:
+				is_job_deleted = job.delete()
+				print("Job deleted:", is_job_deleted)
 
-            # Clean up local file
-            if os.path.exists(local_file):
-                os.remove(local_file)
+			# Clean up local file
+			if os.path.exists(local_file):
+				os.remove(local_file)
 
-            return
+			return
 
+		elif status in ("FAILED", "CANCELED", "CANCELING"):
+			publish(f"❌ Bulk job failed: {info.get('errorCode')}", error=True)
+			create_shopify_log(
+				status="Error",
+				message=f"Bulk job failed: {info.get('errorCode')}",
+				method="monitor_bulk_job",
+			)
+			return
 
-        elif status in ("FAILED", "CANCELED", "CANCELING"):
-            publish(f"❌ Bulk job failed: {info.get('errorCode')}", error=True)
-            create_shopify_log(
-                status="Error",
-                message=f"Bulk job failed: {info.get('errorCode')}",
-                method="monitor_bulk_job",
-            )
-            return
+		elif status == "RUNNING":
+			publish(f"⏳ Processing... ({count} objects so far)", br=False)
+			create_shopify_log(
+				status="In Progress",
+				message=f"Bulk job in progress... ({count} objects processed)",
+				method="monitor_bulk_job",
+			)
 
-        elif status == "RUNNING":
-            publish(f"⏳ Processing... ({count} objects so far)", br=False) 
-            create_shopify_log(
-                status="In Progress",     
-                message=f"Bulk job in progress... ({count} objects processed)",
-                method="monitor_bulk_job",
-            )
+			# Adaptive polling — check faster for small jobs
+			delay = 1 if count < 2000 else 5
+			time.sleep(delay)
+			attempt += 1
 
-            # Adaptive polling — check faster for small jobs
-            delay = 1 if count < 2000 else 5
-            time.sleep(delay)
-            attempt += 1
+		else:
+			time.sleep(2)
+			attempt += 1
 
-        else:
-            time.sleep(2)
-            attempt += 1
-
-    publish("⏱️ Timeout: bulk job did not complete in expected time.", error=True)
+	publish("⏱️ Timeout: bulk job did not complete in expected time.", error=True)
 
 
 BATCH_SIZE = 200  # Adjust based on your ERPNext worker limits
 
+
 def download_bulk_file(url, bulk_id):
-    """
-    Download Shopify bulk JSONL file to local temporary storage.
+	"""
+	Download Shopify bulk JSONL file to local temporary storage.
 
-    """
-    
-    safe_bulk_id = bulk_id.replace(":", "_").replace("/", "_")
+	"""
 
-    local_file = os.path.join(TEMP_DIR, f"shopify_bulk_{safe_bulk_id}.jsonl")
+	safe_bulk_id = bulk_id.replace(":", "_").replace("/", "_")
 
-    create_shopify_log(
-        status="In Progress",
-        message=f"Downloading bulk file from url: {url}",
-        method="download_bulk_file",)
-    with requests.get(url, stream=True, timeout=300) as response:
-        response.raise_for_status()
-        with open(local_file, "wb") as f:
-            for chunk in response.iter_content(chunk_size=1024*1024):
-                if chunk:
-                    f.write(chunk)
-    publish("✅ Bulk file downloaded successfully.")
-    create_shopify_log(
-        status="completed",
-        message=f"Downloaded bulk file from url: {url}",
-        method="download_bulk_file",
-    )
+	local_file = os.path.join(TEMP_DIR, f"shopify_bulk_{safe_bulk_id}.jsonl")
 
-    return local_file
+	create_shopify_log(
+		status="In Progress",
+		message=f"Downloading bulk file from url: {url}",
+		method="download_bulk_file",
+	)
+	with requests.get(url, stream=True, timeout=300) as response:
+		response.raise_for_status()
+		with open(local_file, "wb") as f:
+			for chunk in response.iter_content(chunk_size=1024 * 1024):
+				if chunk:
+					f.write(chunk)
+	publish("✅ Bulk file downloaded successfully.")
+	create_shopify_log(
+		status="completed",
+		message=f"Downloaded bulk file from url: {url}",
+		method="download_bulk_file",
+	)
+
+	return local_file
 
 
 def process_bulk_file_from_disk(file_path, bulk_id):
-    """
-    Process Shopify bulk JSONL file in batches with checkpoints.
-    """
-    # Ensure checkpoint doc exists
-    if bulk_id and not frappe.db.exists("Shopify Bulk Sync Progress", {"bulk_id": bulk_id}):
-        frappe.get_doc({
-            "doctype": "Shopify Bulk Sync Progress",
-            "bulk_id": bulk_id,
-            "last_synced_product_id": None
-        }).insert(ignore_permissions=True)
+	"""
+	Process Shopify bulk JSONL file in batches with checkpoints.
+	"""
+	# Ensure checkpoint doc exists
+	if bulk_id and not frappe.db.exists("Shopify Bulk Sync Progress", {"bulk_id": bulk_id}):
+		frappe.get_doc(
+			{
+				"doctype": "Shopify Bulk Sync Progress",
+				"bulk_id": bulk_id,
+				"last_synced_product_id": None,
+			}
+		).insert(ignore_permissions=True)
 
-    last_synced_id = frappe.db.get_value(
-        "Shopify Bulk Sync Progress",
-        {"bulk_id": bulk_id},
-        "last_synced_product_id"
-    )
-    skip = bool(last_synced_id)
-    batch = []
-    synced_count = 0
-    failed_count = 0
-    seen_products = set()
+	last_synced_id = frappe.db.get_value(
+		"Shopify Bulk Sync Progress", {"bulk_id": bulk_id}, "last_synced_product_id"
+	)
+	skip = bool(last_synced_id)
+	batch = []
+	synced_count = 0
+	failed_count = 0
+	seen_products = set()
 
-    with open(file_path, "r", encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            product = json.loads(line)
-            product_id = product["id"].split("/")[-1]
+	with open(file_path, encoding="utf-8") as f:
+		for line in f:
+			if not line.strip():
+				continue
+			product = json.loads(line)
+			product_id = product["id"].split("/")[-1]
 
-            # Skip already synced until checkpoint
-            if skip:
-                if product_id == last_synced_id:
-                    skip = False
-                continue
+			# Skip already synced until checkpoint
+			if skip:
+				if product_id != last_synced_id:
+					skip = False
+				else:
+					continue
+				continue
 
-            if product_id in seen_products or is_synced(product_id):
-                continue
-            seen_products.add(product_id)
+			if product_id in seen_products or is_synced(product_id):
+				continue
+			seen_products.add(product_id)
 
-            batch.append(product)
+			batch.append(product)
 
-            if len(batch) >= BATCH_SIZE:
-                b_synced, b_failed, last_id = process_batch(batch, bulk_id)
-                synced_count += b_synced
-                failed_count += b_failed
-                batch = []
+			if len(batch) >= BATCH_SIZE:
+				b_synced, b_failed, last_id = process_batch(batch, bulk_id)
+				synced_count += b_synced
+				failed_count += b_failed
+				batch = []
 
-    # Process remaining products
-    if batch:
-        b_synced, b_failed, last_id = process_batch(batch, bulk_id)
-        synced_count += b_synced
-        failed_count += b_failed
+	# Process remaining products
+	if batch:
+		b_synced, b_failed, last_id = process_batch(batch, bulk_id)
+		synced_count += b_synced
+		failed_count += b_failed
 
-    return synced_count, failed_count
+	return synced_count, failed_count
 
 
 # def process_bulk_file_job(url, total_count, bulk_id=None):
@@ -646,45 +606,47 @@ def process_bulk_file_from_disk(file_path, bulk_id):
 
 
 def process_batch(batch, bulk_id=None):
-    """Sync a batch of products and update checkpoint."""
-    synced_count = 0
-    failed_count = 0
-    last_synced_id = None
+	"""Sync a batch of products and update checkpoint."""
+	synced_count = 0
+	failed_count = 0
+	last_synced_id = None
 
-    for product in batch:
-        try:
-            product_id = product["id"].split("/")[-1]
-            shopify_product = ShopifyProduct(product_id)
-            shopify_product.sync_product()
-            synced_count += 1
+	for product in batch:
+		try:
+			product_id = product["id"].split("/")[-1]
+			shopify_product = ShopifyProduct(product_id)
+			shopify_product.sync_product()
+			synced_count += 1
 
-            last_synced_id = product_id
-            print(f"Synced product {product_id}")
-            frappe.db.commit()
+			last_synced_id = product_id
+			print(f"Synced product {product_id}")
+			frappe.db.commit()
 
-        except Exception as e:
-            failed_count += 1
-            print(f"Failed to sync product {product_id}: {str(e)}")
-            frappe.log_error(message=f"Product {product_id} sync failed: {e}", title="Shopify Bulk Sync Error")
-    print(f"Batch completed. Synced: {synced_count}, Failed: {failed_count}")
-    print(f"Last synced product ID in batch: {last_synced_id} and bulk_id: {bulk_id}")
-    # Commit DB and update checkpoint after each batch
-    if bulk_id and last_synced_id:
-        frappe.db.set_value(
-            "Shopify Bulk Sync Progress",
-            {"bulk_id": bulk_id},
-            "last_synced_product_id",
-            last_synced_id
-        )
-        frappe.db.commit()
+		except Exception as e:
+			failed_count += 1
+			print(f"Failed to sync product {product_id}: {e}")
+			frappe.log_error(
+				message=f"Product {product_id} sync failed: {e}",
+				title="Shopify Bulk Sync Error",
+			)
+	print(f"Batch completed. Synced: {synced_count}, Failed: {failed_count}")
+	print(f"Last synced product ID in batch: {last_synced_id} and bulk_id: {bulk_id}")
+	# Commit DB and update checkpoint after each batch
+	if all([bulk_id, last_synced_id]):
+		frappe.db.set_value(
+			"Shopify Bulk Sync Progress",
+			{"bulk_id": bulk_id},
+			"last_synced_product_id",
+			last_synced_id,
+		)
+		frappe.db.commit()
 
-    return synced_count, failed_count, last_synced_id
-
+	return synced_count, failed_count, last_synced_id
 
 
 # def process_bulk_file(url, total_count, bulk_id=None):
 #     """Stream and sync bulk file line-by-line with checkpointing to resume safely."""
-    
+
 
 #     if bulk_id:
 #       if not frappe.db.exists("Shopify Bulk Sync Progress", {"bulk_id": bulk_id}):
@@ -693,14 +655,13 @@ def process_batch(batch, bulk_id=None):
 #               "bulk_id": bulk_id,
 #               "last_synced_product_id": None
 #           }).insert(ignore_permissions=True)
-    
+
 
 #     last_synced_id = frappe.db.get_value(
 #         "Shopify Bulk Sync Progress",
 #         {"bulk_id": bulk_id},
 #         "last_synced_product_id"
 #     )
-
 
 
 #     synced_count = 0
@@ -763,79 +724,64 @@ def process_batch(batch, bulk_id=None):
 #     return synced_count, failed_count
 
 
-
 def queue_sync_all_products(*args, **kwargs):
-    start_time = process_time()
+	start_time = process_time()
 
-    counts = get_product_count()
-    publish("Syncing all products...")
+	counts = get_product_count()
+	publish("Syncing all products...")
 
-    if counts["shopifyCount"] < counts["syncedCount"]:
-        publish("⚠ Shopify has fewer products than ERPNext.")
+	if counts["shopifyCount"] < counts["syncedCount"]:
+		publish("⚠ Shopify has fewer products than ERPNext.")
 
-    savepoint = "shopify_product_sync"
-    cursor = None
-    has_next_page = True
+	savepoint = "shopify_product_sync"
+	cursor = None
+	has_next_page = True
 
-    while has_next_page:
-        collection = _fetch_products_from_shopify(cursor=cursor, direction="next", limit=100)
-        products = collection.get("products", [])
-        page_info = collection.get("pageInfo", {})
+	while has_next_page:
+		collection = _fetch_products_from_shopify(cursor=cursor, direction="next", limit=100)
+		products = collection.get("products", [])
+		page_info = collection.get("pageInfo", {})
 
-        for product in products:
-            try:
-                publish(f"Syncing product {product['id']}", br=False)
-                frappe.db.savepoint(savepoint)
+		for product in products:
+			try:
+				publish(f"Syncing product {product['id']}", br=False)
+				frappe.db.savepoint(savepoint)
 
-                if is_synced(product["id"]):
-                    publish(f"Product {product['id']} already synced. Skipping...")
-                    continue
+				if is_synced(product["id"]):
+					publish(f"Product {product['id']} already synced. Skipping...")
+					continue
 
-                shopify_product = ShopifyProduct(product["id"])
-                shopify_product.sync_product() 
+				shopify_product = ShopifyProduct(product["id"])
+				shopify_product.sync_product()
 
+				publish(f"✅ Synced Product {product['id']}", synced=True)
 
+			except UniqueValidationError as e:
+				publish(f"❌ Error Syncing Product {product['id']} : {e!s}", error=True)
+				frappe.db.rollback(save_point=savepoint)
+				continue
 
+			except Exception as e:
+				publish(f"❌ Error Syncing Product {product['id']} : {e!s}", error=True)
+				frappe.db.rollback(save_point=savepoint)
+				continue
 
+		frappe.db.commit()
+		print(f"Committed changes for products {products}")
 
+		has_next_page = page_info.get("hasNextPage", False)
+		cursor = page_info.get("endCursor") if has_next_page else None
+		print(f"Committed changes for products {products} , moving to next page: {cursor}")
 
+	end_time = process_time()
+	publish(f"🎉 Done in {end_time - start_time:.2f}s", done=True)
+	create_shopify_log(
+		status="Success",
+		message=f"Completed syncing all products in {end_time - start_time:.2f}s",
+		method="queue_sync_all_products",
+	)
 
-
-
-
-                publish(f"✅ Synced Product {product['id']}", synced=True)
-
-
-            except UniqueValidationError as e:
-                publish(f"❌ Error Syncing Product {product['id']} : {e!s}", error=True)
-                frappe.db.rollback(save_point=savepoint)
-                continue
-
-            except Exception as e:
-                publish(f"❌ Error Syncing Product {product['id']} : {e!s}", error=True)
-                frappe.db.rollback(save_point=savepoint)
-                continue
-
-        frappe.db.commit()
-        print(f"Committed changes for products {products}")
-        
-        has_next_page = page_info.get("hasNextPage", False)
-        cursor = page_info.get("endCursor") if has_next_page else None
-        print(f"Committed changes for products {products} , moving to next page: {cursor}")
-
-    end_time = process_time()
-    publish(f"🎉 Done in {end_time - start_time:.2f}s", done=True)
-    create_shopify_log(
-        status="Success",
-        message=f"Completed syncing all products in {end_time - start_time:.2f}s",
-        method="queue_sync_all_products",
-    )
-    
-    return True
-
-	
-
-
+	return True
 
 
 def publish(message, synced=False, error=False, done=False, br=True):
@@ -847,4 +793,4 @@ def publish(message, synced=False, error=False, done=False, br=True):
 			"message": message + ("<br /><br />" if br else ""),
 			"done": done,
 		},
-	)  
+	)
