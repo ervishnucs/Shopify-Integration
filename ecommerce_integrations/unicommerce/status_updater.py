@@ -15,7 +15,13 @@ from ecommerce_integrations.unicommerce.constants import (
 	SHIPPING_PACKAGE_STATUS_FIELD,
 )
 
-ORDER_STATES = ["PENDING_VERIFICATION", "CREATED", "PROCESSING", "COMPLETE", "CANCELLED"]
+ORDER_STATES = [
+	"PENDING_VERIFICATION",
+	"CREATED",
+	"PROCESSING",
+	"COMPLETE",
+	"CANCELLED",
+]
 PARTIAL_CANCELLED_STATES = ["PENDING_VERIFICATION", "CREATED", "PROCESSING"]
 RETURN_POSSIBLE_STATE = ["COMPLETE"]
 
@@ -152,5 +158,9 @@ def _update_package_status_fields(packages):
 		if old_status != new_status:
 			si_code = invoice["name"]
 			frappe.db.set_value(
-				"Sales Invoice", si_code, SHIPPING_PACKAGE_STATUS_FIELD, new_status, for_update=True
+				"Sales Invoice",
+				si_code,
+				SHIPPING_PACKAGE_STATUS_FIELD,
+				new_status,
+				for_update=True,
 			)

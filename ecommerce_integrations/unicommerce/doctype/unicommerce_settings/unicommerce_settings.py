@@ -65,7 +65,9 @@ class UnicommerceSettings(SettingController):
 				self.update_tokens()
 			except Exception as e:
 				create_unicommerce_log(
-					status="Error", message="Failed to authenticate with Unicommerce", exception=e
+					status="Error",
+					message="Failed to authenticate with Unicommerce",
+					exception=e,
 				)
 
 		if not self.flags.ignore_custom_fields:

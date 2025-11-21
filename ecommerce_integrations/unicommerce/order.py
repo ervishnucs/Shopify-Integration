@@ -7,7 +7,9 @@ import frappe
 from frappe.utils import add_to_date, flt
 
 from ecommerce_integrations.controllers.scheduling import need_to_run
-from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import ecommerce_item
+from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
+	ecommerce_item,
+)
 from ecommerce_integrations.unicommerce.api_client import UnicommerceAPIClient
 from ecommerce_integrations.unicommerce.constants import (
 	CHANNEL_ID_FIELD,
@@ -27,7 +29,10 @@ from ecommerce_integrations.unicommerce.constants import (
 )
 from ecommerce_integrations.unicommerce.customer import sync_customer
 from ecommerce_integrations.unicommerce.product import import_product_from_unicommerce
-from ecommerce_integrations.unicommerce.utils import create_unicommerce_log, get_unicommerce_date
+from ecommerce_integrations.unicommerce.utils import (
+	create_unicommerce_log,
+	get_unicommerce_date,
+)
 from ecommerce_integrations.utils.taxation import get_dummy_tax_category
 
 UnicommerceOrder = NewType("UnicommerceOrder", dict[str, Any])
@@ -133,7 +138,8 @@ def create_order(payload: UnicommerceOrder, request_id: str | None = None, clien
 	# If a sales order already exists, then every time it's executed
 	if request_id is None:
 		log = create_unicommerce_log(
-			method="ecommerce_integrations.unicommerce.order.create_order", request_data=payload
+			method="ecommerce_integrations.unicommerce.order.create_order",
+			request_data=payload,
 		)
 		request_id = log.name
 
@@ -193,7 +199,9 @@ def _create_order(order: UnicommerceOrder, customer) -> None:
 			"delivery_date": get_unicommerce_date(order["fulfillmentTat"]),
 			"ignore_pricing_rule": 1,
 			"items": _get_line_items(
-				order["saleOrderItems"], default_warehouse=channel_config.warehouse, is_cancelled=is_cancelled
+				order["saleOrderItems"],
+				default_warehouse=channel_config.warehouse,
+				is_cancelled=is_cancelled,
 			),
 			"company": channel_config.company,
 			"taxes": get_taxes(order["saleOrderItems"], channel_config),

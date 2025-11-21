@@ -241,7 +241,13 @@ def process_sales_line_items(invoice, cost_center, center):
 	item_list = []
 	err_msg_list = []
 	total_qty = 0
-	payments = {"Cash": 0, "Card": 0, "Custom": 0, "Points": 0, "Gift and Prepaid Card": 0}
+	payments = {
+		"Cash": 0,
+		"Card": 0,
+		"Custom": 0,
+		"Points": 0,
+		"Gift and Prepaid Card": 0,
+	}
 	tip = 0
 	rounding_adjustment = 0
 	for line_item in invoice:
@@ -287,10 +293,13 @@ def process_sales_line_items(invoice, cost_center, center):
 			}
 			if item_group == "Gift or Pre-paid Cards":
 				item = frappe.db.get_value(
-					"Item", {"zenoti_item_code": "Card No. " + line_item["item"]["code"]}, "name"
+					"Item",
+					{"zenoti_item_code": "Card No. " + line_item["item"]["code"]},
+					"name",
 				)
 				item_dict["income_account"] = frappe.db.get_single_value(
-					"Zenoti Settings", "liability_income_account_for_gift_and_prepaid_cards"
+					"Zenoti Settings",
+					"liability_income_account_for_gift_and_prepaid_cards",
 				)
 				item_dict["item_code"] = item
 				item_dict["item_name"] = "Card No. " + item_dict["item_name"]
@@ -306,7 +315,14 @@ def process_sales_line_items(invoice, cost_center, center):
 
 			rounding_adjustment += line_item["rounding_adjustment"]
 
-			for entry in ["cash", "card", "custom", "points", "prepaid_card", "prepaid_card_redemption"]:
+			for entry in [
+				"cash",
+				"card",
+				"custom",
+				"points",
+				"prepaid_card",
+				"prepaid_card_redemption",
+			]:
 				if line_item[entry] != 0:
 					add_to_list = True
 					break
@@ -412,12 +428,16 @@ def check_for_items(item, center):
 	err_list = []
 	group = cint(item["item"]["type"])
 	if not frappe.db.exists(
-		"Item", {"zenoti_item_code": item["item"]["code"], "item_group": item_type[group]}
+		"Item",
+		{"zenoti_item_code": item["item"]["code"], "item_group": item_type[group]},
 	):
 		if group == 6:
 			err_msg = make_card_item(item)
 		else:
-			item_to_search = {"zenoti_item_code": item["item"]["code"], "name": item["item"]["name"]}
+			item_to_search = {
+				"zenoti_item_code": item["item"]["code"],
+				"name": item["item"]["name"],
+			}
 			err_msg = make_item(item_to_search, item_type[group], center.name)
 		if err_msg:
 			err_list.append(err_msg)

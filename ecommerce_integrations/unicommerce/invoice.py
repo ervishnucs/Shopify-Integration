@@ -10,7 +10,9 @@ from frappe import _
 from frappe.utils import cint, flt, nowdate
 from frappe.utils.file_manager import save_file
 
-from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import ecommerce_item
+from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
+	ecommerce_item,
+)
 from ecommerce_integrations.unicommerce.api_client import UnicommerceAPIClient
 from ecommerce_integrations.unicommerce.constants import (
 	CHANNEL_ID_FIELD,
@@ -47,7 +49,14 @@ ItemWHAlloc = dict[str, str]
 
 WHAllocation = dict[SOCode, list[ItemWHAlloc]]
 
-INVOICED_STATE = ["PACKED", "READY_TO_SHIP", "DISPATCHED", "MANIFESTED", "SHIPPED", "DELIVERED"]
+INVOICED_STATE = [
+	"PACKED",
+	"READY_TO_SHIP",
+	"DISPATCHED",
+	"MANIFESTED",
+	"SHIPPED",
+	"DELIVERED",
+]
 
 
 @frappe.whitelist()
@@ -112,7 +121,10 @@ def generate_unicommerce_invoices(
 
 		log = create_unicommerce_log(
 			method="ecommerce_integrations.unicommerce.invoice.bulk_generate_invoices",
-			request_data={"sales_orders": sales_orders, "warehouse_allocation": warehouse_allocation},
+			request_data={
+				"sales_orders": sales_orders,
+				"warehouse_allocation": warehouse_allocation,
+			},
 		)
 
 		frappe.enqueue(
@@ -235,7 +247,12 @@ def _validate_wh_allocation(warehouse_allocation: WHAllocation):
 				frappe.throw(msg)
 
 
-def _generate_invoice(client: UnicommerceAPIClient, erpnext_order, channel_config, warehouse_allocation=None):
+def _generate_invoice(
+	client: UnicommerceAPIClient,
+	erpnext_order,
+	channel_config,
+	warehouse_allocation=None,
+):
 	unicommerce_so_code = erpnext_order.get(ORDER_CODE_FIELD)
 
 	so_data = client.get_sales_order(unicommerce_so_code)
@@ -354,7 +371,11 @@ def create_sales_invoice(
 
 	si = make_sales_invoice(so.name)
 	si_line_items = _get_line_items(
-		uni_line_items, warehouse, so.name, channel_config.cost_center, warehouse_allocations
+		uni_line_items,
+		warehouse,
+		so.name,
+		channel_config.cost_center,
+		warehouse_allocations,
 	)
 	si.set("items", si_line_items)
 	si.set("taxes", get_taxes(uni_line_items, channel_config))
@@ -554,7 +575,9 @@ def update_cancellation_status(so_data, so) -> bool:
 		return True
 
 	# partial cancels
-	from ecommerce_integrations.unicommerce.cancellation_and_returns import update_erpnext_order_items
+	from ecommerce_integrations.unicommerce.cancellation_and_returns import (
+		update_erpnext_order_items,
+	)
 
 	update_erpnext_order_items(so_data, so)
 
@@ -570,13 +593,19 @@ def on_submit(self, method=None):
 		attached_docs = frappe.get_all(
 			"File",
 			fields=["file_name"],
-			filters={"attached_to_name": self.name, "file_name": ("like", "unicommerce%")},
+			filters={
+				"attached_to_name": self.name,
+				"file_name": ("like", "unicommerce%"),
+			},
 			order_by="file_name",
 		)
 		url = frappe.get_all(
 			"File",
 			fields=["file_url"],
-			filters={"attached_to_name": self.name, "file_name": ("like", "unicommerce%")},
+			filters={
+				"attached_to_name": self.name,
+				"file_name": ("like", "unicommerce%"),
+			},
 			order_by="file_name",
 		)
 		pi_so = frappe.get_all(
@@ -598,7 +627,11 @@ def on_submit(self, method=None):
 					},
 				)
 			else:
-				frappe.db.set_value("Pick List Sales Order Details", pl.name, {"sales_invoice": self.name})
+				frappe.db.set_value(
+					"Pick List Sales Order Details",
+					pl.name,
+					{"sales_invoice": self.name},
+				)
 
 
 def on_cancel(self, method=None):
@@ -607,7 +640,8 @@ def on_cancel(self, method=None):
 		return
 
 	results = frappe.db.get_all(
-		"Pick List Sales Order Details", filters={"sales_invoice": self.name, "docstatus": 1}
+		"Pick List Sales Order Details",
+		filters={"sales_invoice": self.name, "docstatus": 1},
 	)
 	if results:
 		# self.flags.ignore_links = True

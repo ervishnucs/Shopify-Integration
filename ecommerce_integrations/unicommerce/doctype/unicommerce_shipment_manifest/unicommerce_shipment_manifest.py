@@ -47,7 +47,11 @@ class UnicommerceShipmentManifest(Document):
 
 	def set_shipping_method(self):
 		self.third_party_shipping = cint(
-			frappe.db.get_value("Unicommerce Channel", self.channel_id, "shipping_handled_by_marketplace")
+			frappe.db.get_value(
+				"Unicommerce Channel",
+				self.channel_id,
+				"shipping_handled_by_marketplace",
+			)
 		)
 
 	def set_unicommerce_details(self):

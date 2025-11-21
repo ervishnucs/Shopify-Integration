@@ -6,7 +6,9 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_to_date, date_diff, get_datetime, today
 
-from ecommerce_integrations.zenoti.doctype.zenoti_settings.zenoti_settings import sync_invoices
+from ecommerce_integrations.zenoti.doctype.zenoti_settings.zenoti_settings import (
+	sync_invoices,
+)
 from ecommerce_integrations.zenoti.sales_transactions import (
 	create_customer,
 	prepare_customer_details,
@@ -73,7 +75,11 @@ class ZenotiCenter(Document):
 					if all_products:
 						for product in all_products[item_type]:
 							if not frappe.db.exists(
-								"Item", {"zenoti_item_code": product["code"], "item_name": product["name"]}
+								"Item",
+								{
+									"zenoti_item_code": product["code"],
+									"item_name": product["name"],
+								},
 							):
 								create_item({}, product, item_type, self.name)
 						frappe.db.commit()

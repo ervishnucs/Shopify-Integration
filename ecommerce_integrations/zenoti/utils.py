@@ -69,7 +69,10 @@ def convert_str_to_json(string):
 def check_for_item(list_of_items, item_group, center=None):
 	err_list = []
 	for item in list_of_items:
-		item_to_search = {"zenoti_item_code": item["item_code"], "item_name": item["item_name"]}
+		item_to_search = {
+			"zenoti_item_code": item["item_code"],
+			"item_name": item["item_name"],
+		}
 		if not frappe.db.exists("Item", item_to_search):
 			err_msg = make_item(item_to_search, item_group, center)
 			if err_msg:
@@ -202,7 +205,8 @@ def add_items(doc, item_data):
 			invoice_item[key] = value
 		if invoice_item.get("item_tax_template"):
 			invoice_item["item_tax_template"] = frappe.db.get_value(
-				"Item Tax Template", filters={"title": invoice_item["item_tax_template"]}
+				"Item Tax Template",
+				filters={"title": invoice_item["item_tax_template"]},
 			)
 			invoice_item["item_tax_rate"] = get_item_tax_rate(invoice_item["item_tax_template"])
 		doc.append("items", invoice_item)
@@ -210,7 +214,9 @@ def add_items(doc, item_data):
 
 def get_item_tax_rate(item_tax_template):
 	tax_values = frappe.db.get_value(
-		"Item Tax Template Detail", {"parent": item_tax_template}, ["tax_type", "tax_rate"]
+		"Item Tax Template Detail",
+		{"parent": item_tax_template},
+		["tax_type", "tax_rate"],
 	)
 	tax_dict = {tax_values[0]: tax_values[1]}
 	return json.dumps(tax_dict)

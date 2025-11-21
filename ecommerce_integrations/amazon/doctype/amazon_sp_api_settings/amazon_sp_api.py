@@ -161,7 +161,14 @@ class AWSSigV4(AuthBase):
 
 		# Combine elements to create canonical request.
 		canonical_request = "\n".join(
-			[request.method, uri, canonical_query_string, canonical_headers, signed_headers, payload_hash]
+			[
+				request.method,
+				uri,
+				canonical_query_string,
+				canonical_headers,
+				signed_headers,
+				payload_hash,
+			]
 		)
 
 		# ************* TASK 2: CREATE THE STRING TO SIGN*************
@@ -312,7 +319,10 @@ class Finances(SPAPI):
 	BASE_URI = "/finances/v0/"
 
 	def list_financial_events_by_order_id(
-		self, order_id: str, max_results: int | None = None, next_token: str | None = None
+		self,
+		order_id: str,
+		max_results: int | None = None,
+		next_token: str | None = None,
 	) -> dict:
 		"""Returns all financial events for the specified order."""
 		append_to_base_uri = f"orders/{order_id}/financialEvents"

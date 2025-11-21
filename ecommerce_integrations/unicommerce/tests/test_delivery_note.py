@@ -12,7 +12,10 @@ from ecommerce_integrations.unicommerce.constants import (
 	SHIPPING_PACKAGE_CODE_FIELD,
 )
 from ecommerce_integrations.unicommerce.delivery_note import create_delivery_note
-from ecommerce_integrations.unicommerce.invoice import bulk_generate_invoices, create_sales_invoice
+from ecommerce_integrations.unicommerce.invoice import (
+	bulk_generate_invoices,
+	create_sales_invoice,
+)
 from ecommerce_integrations.unicommerce.order import create_order
 from ecommerce_integrations.unicommerce.tests.test_client import TestCaseApiClient
 

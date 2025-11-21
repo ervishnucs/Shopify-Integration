@@ -56,7 +56,12 @@ class UnicommerceAPIClient:
 
 		try:
 			response = requests.request(
-				url=url, method=method, headers=headers, json=body, params=params, files=files
+				url=url,
+				method=method,
+				headers=headers,
+				json=body,
+				params=params,
+				files=files,
 			)
 			# unicommerce gives useful info in response text, show it in error logs
 			response.reason = cstr(response.reason) + cstr(response.text)
@@ -79,7 +84,11 @@ class UnicommerceAPIClient:
 			request_data = "\n\n".join([url, body])
 			message = ", ".join(cstr(error["message"]) for error in data.errors)
 			create_unicommerce_log(
-				status="Error", response_data=data, request_data=request_data, message=message, make_new=True
+				status="Error",
+				response_data=data,
+				request_data=request_data,
+				message=message,
+				make_new=True,
 			)
 
 		return data, status
@@ -90,7 +99,9 @@ class UnicommerceAPIClient:
 		ref: https://documentation.unicommerce.com/docs/itemtype-get.html
 		"""
 		item, status = self.request(
-			endpoint="/services/rest/v1/catalog/itemType/get", body={"skuCode": sku}, log_error=log_error
+			endpoint="/services/rest/v1/catalog/itemType/get",
+			body={"skuCode": sku},
+			log_error=log_error,
 		)
 		if status:
 			return item
@@ -260,7 +271,10 @@ class UnicommerceAPIClient:
 		return response
 
 	def create_invoice_and_label_by_shipping_code(
-		self, shipping_package_code: str, facility_code: str, generate_label: bool = True
+		self,
+		shipping_package_code: str,
+		facility_code: str,
+		generate_label: bool = True,
 	):
 		"""
 		 Invoice and label generation API for marketplace orders.
@@ -361,7 +375,8 @@ class UnicommerceAPIClient:
 	):
 		"""Create and close the shipping manifest in Unicommerce
 
-		Ref: https://documentation.unicommerce.com/docs/pos-shippingmanifest-create-close.html"""
+		Ref: https://documentation.unicommerce.com/docs/pos-shippingmanifest-create-close.html
+		"""
 
 		# Even though docs dont mention it, facility code is a required header.
 		extra_headers = {"Facility": facility_code}
@@ -401,7 +416,8 @@ class UnicommerceAPIClient:
 	):
 		"""Search shipping packages on unicommerce matching specified criterias.
 
-		Ref: https://documentation.unicommerce.com/docs/pos-shippingpackage-search.html"""
+		Ref: https://documentation.unicommerce.com/docs/pos-shippingpackage-search.html
+		"""
 		body = {
 			"statuses": statuses,
 			"channelCode": channel,

@@ -6,7 +6,9 @@ from frappe.utils import get_url, now, to_markdown
 from frappe.utils.nestedset import get_root_of
 from stdnum.ean import is_valid as validate_barcode
 
-from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import ecommerce_item
+from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
+	ecommerce_item,
+)
 from ecommerce_integrations.unicommerce.api_client import JsonDict, UnicommerceAPIClient
 from ecommerce_integrations.unicommerce.constants import (
 	DEFAULT_WEIGHT_UOM,
@@ -319,7 +321,8 @@ def validate_item(doc, method=None):
 	1. item_code should  fulfill unicommerce SKU code requirements.
 	2. Selected item group should have unicommerce product category.
 
-	ref: http://support.unicommerce.com/index.php/knowledge-base/q-what-is-an-item-master-how-do-we-add-update-an-item-master/"""
+	ref: http://support.unicommerce.com/index.php/knowledge-base/q-what-is-an-item-master-how-do-we-add-update-an-item-master/
+	"""
 
 	item = doc
 	settings = frappe.get_cached_doc(SETTINGS_DOCTYPE)

@@ -1,7 +1,10 @@
 import frappe
 
 from ecommerce_integrations.unicommerce.api_client import UnicommerceAPIClient
-from ecommerce_integrations.unicommerce.constants import ORDER_CODE_FIELD, SETTINGS_DOCTYPE
+from ecommerce_integrations.unicommerce.constants import (
+	ORDER_CODE_FIELD,
+	SETTINGS_DOCTYPE,
+)
 from ecommerce_integrations.unicommerce.utils import create_unicommerce_log
 
 
@@ -35,10 +38,12 @@ def prepare_delivery_note():
 				) and frappe.db.exists("Sales Order", {ORDER_CODE_FIELD: order["saleOrderCode"]}):
 					sales_order = frappe.get_doc("Sales Order", {ORDER_CODE_FIELD: order["saleOrderCode"]})
 					if frappe.db.exists(
-						"Sales Invoice", {"unicommerce_order_code": sales_order.unicommerce_order_code}
+						"Sales Invoice",
+						{"unicommerce_order_code": sales_order.unicommerce_order_code},
 					):
 						sales_invoice = frappe.get_doc(
-							"Sales Invoice", {"unicommerce_order_code": sales_order.unicommerce_order_code}
+							"Sales Invoice",
+							{"unicommerce_order_code": sales_order.unicommerce_order_code},
 						)
 						create_delivery_note(sales_order, sales_invoice)
 	except Exception as e:

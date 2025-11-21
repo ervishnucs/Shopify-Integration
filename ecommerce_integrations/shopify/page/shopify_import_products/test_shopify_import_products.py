@@ -12,7 +12,10 @@ from .shopify_import_products import queue_sync_all_products
 
 class TestShopifyImportProducts(TestCase):
 	def __init__(self, obj):
-		with open(os.path.join(os.path.dirname(__file__), "../../tests/data/bulk_products.json"), "rb") as f:
+		with open(
+			os.path.join(os.path.dirname(__file__), "../../tests/data/bulk_products.json"),
+			"rb",
+		) as f:
 			products_json = json.loads(f.read())
 			self._products = products_json["products"]
 
@@ -57,7 +60,11 @@ class TestShopifyImportProducts(TestCase):
 		}
 
 		# fake shopify endpoints
-		self.fake("products", body=self.load_fixture("bulk_products"), extension="json?limit=100")
+		self.fake(
+			"products",
+			body=self.load_fixture("bulk_products"),
+			extension="json?limit=100",
+		)
 		self.fake("products/count", body='{"count": 10}')
 
 		for product in required_products:
@@ -83,7 +90,9 @@ class TestShopifyImportProducts(TestCase):
 
 			variants = frappe.db.get_list("Item", filters={"variant_of": item.name})
 			ecom_variants = frappe.db.get_list(
-				"Ecommerce Item", filters={"variant_of": item.name}, fields="erpnext_item_code"
+				"Ecommerce Item",
+				filters={"variant_of": item.name},
+				fields="erpnext_item_code",
 			)
 
 			created_variants = [v.name for v in variants]

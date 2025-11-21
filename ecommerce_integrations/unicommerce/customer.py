@@ -37,7 +37,9 @@ def _create_new_customer(order):
 	setting = frappe.get_cached_doc(SETTINGS_DOCTYPE)
 	customer_group = (
 		frappe.db.get_value(
-			"Unicommerce Channel", {"channel_id": order["channel"]}, fieldname="customer_group"
+			"Unicommerce Channel",
+			{"channel_id": order["channel"]},
+			fieldname="customer_group",
 		)
 		or setting.default_customer_group
 	)

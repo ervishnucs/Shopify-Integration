@@ -1,5 +1,7 @@
 import frappe
-from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import get_stock_balance_for
+from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import (
+	get_stock_balance_for,
+)
 from frappe import _
 from frappe.utils import flt, now
 
@@ -80,7 +82,10 @@ def add_items_to_reconcile(doc, list_for_entry):
 			if key == "item_code":
 				item_code = frappe.db.get_value(
 					"Item",
-					{"zenoti_item_code": item["item_code"], "item_name": item["item_name"]},
+					{
+						"zenoti_item_code": item["item_code"],
+						"item_name": item["item_name"],
+					},
 					"item_code",
 				)
 				invoice_item["item_code"] = item_code
@@ -89,7 +94,11 @@ def add_items_to_reconcile(doc, list_for_entry):
 
 def changed(item, doc):
 	item_dict = get_stock_balance_for(
-		item.item_code, item.warehouse, doc.posting_date, doc.posting_time, batch_no=item.batch_no
+		item.item_code,
+		item.warehouse,
+		doc.posting_date,
+		doc.posting_time,
+		batch_no=item.batch_no,
 	)
 
 	if (
@@ -114,7 +123,8 @@ def changed(item, doc):
 		item.current_qty = item_dict.get("qty")
 		item.current_valuation_rate = item_dict.get("rate")
 		doc.difference_amount += flt(item.qty, item.precision("qty")) * flt(
-			item.valuation_rate or item_dict.get("rate"), item.precision("valuation_rate")
+			item.valuation_rate or item_dict.get("rate"),
+			item.precision("valuation_rate"),
 		) - flt(item_dict.get("qty"), item.precision("qty")) * flt(
 			item_dict.get("rate"), item.precision("valuation_rate")
 		)

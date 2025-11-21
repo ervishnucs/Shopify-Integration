@@ -21,22 +21,28 @@ def prepare_sales_invoice(payload, request_id=None):
 
 	try:
 		sales_order = get_sales_order(cstr(order["id"]))
+		print(sales_order)
 		if sales_order:
 			create_sales_invoice(order, setting, sales_order)
 			create_shopify_log(status="Success")
 		else:
-			create_shopify_log(status="Invalid", message="Sales Order not found for syncing sales invoice.")
+			create_shopify_log(
+				status="Invalid",
+				message="Sales Order not found for syncing sales invoice.",
+			)
 	except Exception as e:
 		create_shopify_log(status="Error", exception=e, rollback=True)
 
 
 def create_sales_invoice(shopify_order, setting, so):
+	print("Check Sales Invoice exist")
 	if (
 		not frappe.db.get_value("Sales Invoice", {ORDER_ID_FIELD: shopify_order.get("id")}, "name")
 		and so.docstatus == 1
 		and not so.per_billed
 		and cint(setting.sync_sales_invoice)
 	):
+		print("Created new Sales Invoice")
 		posting_date = getdate(shopify_order.get("created_at")) or nowdate()
 
 		sales_invoice = make_sales_invoice(so.name, ignore_permissions=True)
@@ -48,6 +54,25 @@ def create_sales_invoice(shopify_order, setting, so):
 		sales_invoice.naming_series = setting.sales_invoice_series or "SI-Shopify-"
 		sales_invoice.flags.ignore_mandatory = True
 		set_cost_center(sales_invoice.items, setting.cost_center)
+		# --- FIX MISSING INCOME ACCOUNT + COST CENTER ---
+		for item in sales_invoice.items:
+			if setting.cost_center and not item.cost_center:
+				item.cost_center = setting.cost_center
+
+			# Fix missing income account
+			if not item.income_account:
+				# 1️ Try Item Default for this company
+				item.income_account = frappe.db.get_value(
+					"Item Default",
+					{"parent": item.item_code, "company": sales_invoice.company},
+					"income_account",
+				)
+
+				if not item.income_account:
+					item.income_account = frappe.get_cached_value(
+						"Company", sales_invoice.company, "default_income_account"
+					)
+
 		sales_invoice.insert(ignore_mandatory=True)
 		sales_invoice.submit()
 		if sales_invoice.grand_total > 0:

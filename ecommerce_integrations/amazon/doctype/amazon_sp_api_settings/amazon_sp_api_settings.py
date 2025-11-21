@@ -95,7 +95,11 @@ class AmazonSPAPISettings(Document):
 	@frappe.whitelist()
 	def set_default_fields_map(self):
 		for field_map in [
-			{"amazon_field": "ASIN", "item_field": "item_code", "use_to_find_item_code": 1},
+			{
+				"amazon_field": "ASIN",
+				"item_field": "item_code",
+				"use_to_find_item_code": 1,
+			},
 			{
 				"amazon_field": "SellerSKU",
 				"item_field": None,
@@ -118,7 +122,10 @@ class AmazonSPAPISettings(Document):
 		if self.is_active == 1:
 			job_name = f"Get Amazon Orders - {self.name}"
 
-			if frappe.db.get_all("RQ Job", {"job_name": job_name, "status": ["in", ["queued", "started"]]}):
+			if frappe.db.get_all(
+				"RQ Job",
+				{"job_name": job_name, "status": ["in", ["queued", "started"]]},
+			):
 				return frappe.msgprint(_("The order details are currently being fetched in the background."))
 
 			frappe.enqueue(

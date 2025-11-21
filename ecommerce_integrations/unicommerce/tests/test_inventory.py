@@ -6,7 +6,9 @@ from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.utils import get_stock_balance
 
-from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import ecommerce_item
+from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
+	ecommerce_item,
+)
 from ecommerce_integrations.unicommerce.constants import MODULE_NAME
 from ecommerce_integrations.unicommerce.inventory import update_inventory_on_unicommerce
 from ecommerce_integrations.unicommerce.tests.test_client import TestCaseApiClient
@@ -16,7 +18,11 @@ class TestUnicommerceProduct(TestCaseApiClient):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		cls.items = ["_TestInventoryItemA", "_TestInventoryItemB", "_TestInventoryItemC"]
+		cls.items = [
+			"_TestInventoryItemA",
+			"_TestInventoryItemB",
+			"_TestInventoryItemC",
+		]
 
 		with patch("ecommerce_integrations.shopify.product.upload_erpnext_item"):
 			for item in cls.items:
@@ -37,7 +43,10 @@ class TestUnicommerceProduct(TestCaseApiClient):
 		make_stock_entry(item_code="_TestInventoryItemA", qty=10, to_warehouse="Stores - WP", rate=10)
 		make_stock_entry(item_code="_TestInventoryItemB", qty=2, to_warehouse="Stores - WP", rate=10)
 		make_stock_entry(
-			item_code="_TestInventoryItemC", qty=42, to_warehouse="Work In Progress - WP", rate=10
+			item_code="_TestInventoryItemC",
+			qty=42,
+			to_warehouse="Work In Progress - WP",
+			rate=10,
 		)
 
 		wh1_request = {

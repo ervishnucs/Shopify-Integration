@@ -82,7 +82,10 @@ class TestSPAPI(SPAPI):
 
 class TestFinances(Finances, TestSPAPI):
 	def list_financial_events_by_order_id(
-		self, order_id: str, max_results: int | None = None, next_token: str | None = None
+		self,
+		order_id: str,
+		max_results: int | None = None,
+		next_token: str | None = None,
 	) -> object:
 		self.expected_response = DATA.get("list_financial_events_by_order_id_200")
 		return super().list_financial_events_by_order_id(order_id, max_results, next_token)
@@ -150,7 +153,11 @@ class TestAmazonSettings:
 		def get_company():
 			company_name = frappe.db.get_value(
 				"Company",
-				{"company_name": "Amazon Test Company", "country": "India", "default_currency": "INR"},
+				{
+					"company_name": "Amazon Test Company",
+					"country": "India",
+					"default_currency": "INR",
+				},
 				"company_name",
 			)
 
@@ -234,7 +241,13 @@ class TestAmazonSettings:
 		self.max_retry_limit = 3
 		self.create_item_if_not_exists = 1
 		self.amazon_fields_map = [
-			frappe._dict({"amazon_field": "ASIN", "item_field": "item_code", "use_to_find_item_code": 1})
+			frappe._dict(
+				{
+					"amazon_field": "ASIN",
+					"item_field": "item_code",
+					"use_to_find_item_code": 1,
+				}
+			)
 		]
 
 

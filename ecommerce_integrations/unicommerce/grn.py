@@ -145,7 +145,10 @@ def _prepare_grn_import_csv(stock_entry) -> str:
 		invoice_date = _get_unicommerce_format_date(stock_entry.posting_date)
 
 		batch_details = frappe.db.get_value(
-			"Batch", item.batch_no, fieldname=["manufacturing_date", "expiry_date"], as_dict=True
+			"Batch",
+			item.batch_no,
+			fieldname=["manufacturing_date", "expiry_date"],
+			as_dict=True,
 		)
 		manufacturing_date = _get_unicommerce_format_date(
 			batch_details.manufacturing_date if batch_details else getdate()
@@ -208,7 +211,9 @@ def create_auto_grn_import(csv_filename: str, facility_code: str, client=None):
 	if client is None:
 		client = UnicommerceAPIClient()
 	resp = client.create_import_job(
-		job_name="Auto GRN Items", csv_filename=csv_filename, facility_code=facility_code
+		job_name="Auto GRN Items",
+		csv_filename=csv_filename,
+		facility_code=facility_code,
 	)
 	return resp
 

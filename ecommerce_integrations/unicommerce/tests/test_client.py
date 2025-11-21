@@ -205,7 +205,10 @@ class TestUnicommerceClient(TestCaseApiClient):
 			json={"successful": True},
 			match=[
 				responses.json_params_matcher(
-					{"shippingPackageCode": "SP_CODE", "generateUniwareShippingLabel": True}
+					{
+						"shippingPackageCode": "SP_CODE",
+						"generateUniwareShippingLabel": True,
+					}
 				)
 			],
 		)

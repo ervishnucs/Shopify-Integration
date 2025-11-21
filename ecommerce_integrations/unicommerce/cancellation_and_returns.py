@@ -36,7 +36,8 @@ def fully_cancel_orders(unicommerce_order_codes: list[str]) -> None:
 			continue
 
 		linked_sales_invoice = frappe.db.get_value(
-			"Sales Invoice", filters={ORDER_CODE_FIELD: order.get(ORDER_CODE_FIELD), "docstatus": 1}
+			"Sales Invoice",
+			filters={ORDER_CODE_FIELD: order.get(ORDER_CODE_FIELD), "docstatus": 1},
 		)
 		if not linked_sales_invoice:
 			so = frappe.get_doc("Sales Order", order.name)
@@ -140,7 +141,9 @@ def create_rto_return(package_info, client: UnicommerceAPIClient):
 
 def get_return_warehouse(facility_code):
 	return frappe.db.get_value(
-		"Unicommerce Warehouses", {"unicommerce_facility_code": facility_code}, "return_warehouse"
+		"Unicommerce Warehouses",
+		{"unicommerce_facility_code": facility_code},
+		"return_warehouse",
 	)
 
 

@@ -52,7 +52,9 @@ class TestProduct(TestCase):
 
 		variants = frappe.db.get_list("Item", filters={"variant_of": item.name})
 		ecom_variants = frappe.db.get_list(
-			"Ecommerce Item", filters={"variant_of": item.name}, fields="erpnext_item_code"
+			"Ecommerce Item",
+			filters={"variant_of": item.name},
+			fields="erpnext_item_code",
 		)
 
 		created_variants = [v.name for v in variants]
@@ -75,10 +77,12 @@ class TestProduct(TestCase):
 			template_item.item_code, {"Test Sync Size": "M", "Test Sync Colour": "Red"}
 		)
 		variant_LG = create_variant(
-			template_item.item_code, {"Test Sync Size": "L", "Test Sync Colour": "Green"}
+			template_item.item_code,
+			{"Test Sync Size": "L", "Test Sync Colour": "Green"},
 		)
 		variant_MG = create_variant(
-			template_item.item_code, {"Test Sync Size": "M", "Test Sync Colour": "Green"}
+			template_item.item_code,
+			{"Test Sync Size": "M", "Test Sync Colour": "Green"},
 		)
 
 		self.fake("products/6704435495065", body=self.load_fixture("variant_product"))
@@ -90,7 +94,9 @@ class TestProduct(TestCase):
 
 		shopify_product = Product.find(product.product_id)
 
-		from ecommerce_integrations.shopify.product import map_erpnext_variant_to_shopify_variant
+		from ecommerce_integrations.shopify.product import (
+			map_erpnext_variant_to_shopify_variant,
+		)
 
 		self.assertEqual(
 			map_erpnext_variant_to_shopify_variant(
