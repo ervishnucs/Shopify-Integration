@@ -15,7 +15,7 @@ frappe.ui.form.on("Shopify Setting", {
 		});
 	},
 
-	sync_old_orders: function(frm) {
+	sync_old_orders: function (frm) {
 		if (frm.doc.sync_old_orders) {
 			frm.set_value("sync_old_orders", 1);
 			frm.save().then(() => {
@@ -24,9 +24,13 @@ frappe.ui.form.on("Shopify Setting", {
 					method: "sync_old_orders_in_shopify",
 					freeze: true,
 					freeze_message: __("Syncing old orders from Shopify..."),
-					callback: function(r) {
+					callback: function (r) {
 						if (!r.exc) {
-							frappe.msgprint(__("Old order sync has started in the background."));
+							frappe.msgprint(
+								__(
+									"Old order sync has started in the background."
+								)
+							);
 						}
 					},
 				});
