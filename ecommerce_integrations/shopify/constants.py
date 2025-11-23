@@ -17,11 +17,11 @@ WEBHOOK_EVENTS = [
 ]
 
 EVENT_MAPPER = {
-	"orders/create": "ecommerce_integrations.shopify.order.sync_sales_order",
-	"orders/paid": "ecommerce_integrations.shopify.invoice.prepare_sales_invoice",
-	"orders/fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
-	"orders/cancelled": "ecommerce_integrations.shopify.order.cancel_order",
-	"orders/partially_fulfilled": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
+	"ORDERS_CREATE": "ecommerce_integrations.shopify.order.sync_sales_order",
+	"ORDERS_PAID": "ecommerce_integrations.shopify.invoice.prepare_sales_invoice",
+	"ORDERS_FULFILLED": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
+	"ORDERS_CANCELLED": "ecommerce_integrations.shopify.order.cancel_order",
+	"ORDERS_PARTIALLY_FULFILLED": "ecommerce_integrations.shopify.fulfillment.prepare_delivery_note",
 }
 
 SHOPIFY_VARIANTS_ATTR_LIST = ["option1", "option2", "option3"]
