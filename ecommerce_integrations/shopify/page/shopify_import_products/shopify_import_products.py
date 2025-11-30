@@ -312,7 +312,7 @@ def import_all_products():
 
 def start_bulk_import():
 	"""Start a bulk import and monitor it"""
-	publish("⚡ Starting Shopify bulk operation...")
+	publish("Starting Shopify bulk operation...")
 	start_bulk_product_job()
 
 	frappe.enqueue(
@@ -386,7 +386,7 @@ def check_bulk_status():
 
 def monitor_bulk_job(**kwargs):
 	"""Monitor Shopify bulk job until completion"""
-	publish("⏳ Waiting for Shopify bulk job to complete...")
+	publish("Waiting for Shopify bulk job to complete...")
 
 	max_attempts = 120
 	attempt = 0
@@ -443,7 +443,7 @@ def monitor_bulk_job(**kwargs):
 			return
 
 		elif status == "RUNNING":
-			publish(f"⏳ Processing... ({count} objects so far)", br=False)
+			publish(f" Processing... ({count} objects so far)", br=False)
 			create_shopify_log(
 				status="In Progress",
 				message=f"Bulk job in progress... ({count} objects processed)",
@@ -459,7 +459,7 @@ def monitor_bulk_job(**kwargs):
 			time.sleep(2)
 			attempt += 1
 
-	publish("⏱️ Timeout: bulk job did not complete in expected time.", error=True)
+	publish(" Timeout: bulk job did not complete in expected time.", error=True)
 
 
 BATCH_SIZE = 200  # Adjust based on your ERPNext worker limits
@@ -554,57 +554,6 @@ def process_bulk_file_from_disk(file_path, bulk_id):
 
 	return synced_count, failed_count
 
-
-# def process_bulk_file_job(url, total_count, bulk_id=None):
-#     """Process Shopify bulk JSONL file in batches with checkpoints."""
-#     last_synced_id = frappe.db.get_value(
-#         "Shopify Bulk Sync Progress",
-#         {"bulk_id": bulk_id},
-#         "last_synced_product_id"
-#     )
-#     skip = bool(last_synced_id)
-#     synced_count = 0
-#     failed_count = 0
-#     batch = []
-
-#     response = requests.get(url, stream=True)
-#     response.raise_for_status()
-
-#     for line in response.iter_lines(decode_unicode=True):
-#         if not line.strip():
-#             continue
-#         product = json.loads(line)
-#         product_id = product["id"].split("/")[-1]
-
-#         # Skip already synced until checkpoint
-#         if skip:
-#             if product_id == last_synced_id:
-#                 skip = False
-#             continue
-
-#         # Skip duplicates or already synced products
-#         if is_synced(product_id):
-#             continue
-
-#         batch.append(product)
-
-#         if len(batch) >= BATCH_SIZE:
-#             b_synced, b_failed, last_id = process_batch(batch, bulk_id)
-#             synced_count += b_synced
-#             failed_count += b_failed
-#             last_synced_id = last_id
-#             batch = []
-
-#     # Process remaining products
-#     if batch:
-#         b_synced, b_failed, last_id = process_batch(batch, bulk_id)
-#         synced_count += b_synced
-#         failed_count += b_failed
-
-#     publish(f"✅ Bulk sync completed. Synced: {synced_count}, Failed: {failed_count}")
-#     return synced_count, failed_count
-
-
 def process_batch(batch, bulk_id=None):
 	"""Sync a batch of products and update checkpoint."""
 	synced_count = 0
@@ -642,87 +591,6 @@ def process_batch(batch, bulk_id=None):
 		frappe.db.commit()
 
 	return synced_count, failed_count, last_synced_id
-
-
-# def process_bulk_file(url, total_count, bulk_id=None):
-#     """Stream and sync bulk file line-by-line with checkpointing to resume safely."""
-
-
-#     if bulk_id:
-#       if not frappe.db.exists("Shopify Bulk Sync Progress", {"bulk_id": bulk_id}):
-#           frappe.get_doc({
-#               "doctype": "Shopify Bulk Sync Progress",
-#               "bulk_id": bulk_id,
-#               "last_synced_product_id": None
-#           }).insert(ignore_permissions=True)
-
-
-#     last_synced_id = frappe.db.get_value(
-#         "Shopify Bulk Sync Progress",
-#         {"bulk_id": bulk_id},
-#         "last_synced_product_id"
-#     )
-
-
-#     synced_count = 0
-#     failed_count = 0
-#     seen_products = set()
-#     skip = bool(last_synced_id)
-
-#     response = requests.get(url, stream=True)
-#     response.raise_for_status()
-
-#     for i, line in enumerate(response.iter_lines(decode_unicode=True), start=1):
-#         if not line.strip():
-#             continue
-
-#         try:
-#             product = json.loads(line)
-#             product_id = product["id"].split("/")[-1]
-
-#             # --- Skip already processed product
-#             if skip:
-#                 if product_id == last_synced_id:
-#                     skip = False
-#                 continue
-
-#             # --- Avoid duplicates and already synced
-#             if product_id in seen_products or is_synced(product_id):
-#                 continue
-#             seen_products.add(product_id)
-
-#             # --- Sync product
-#             shopify_product = ShopifyProduct(product_id)
-#             shopify_product.sync_product()
-#             synced_count += 1
-
-#             # --- Save checkpoint in DB
-#             if bulk_id:
-#                 frappe.db.set_value(
-#                     "Shopify Bulk Sync Progress",
-#                     {"bulk_id": bulk_id},
-#                     "last_synced_product_id",
-#                     product_id
-#                 )
-#                 frappe.db.commit()
-
-#             print(f"Synced product {product_id} {i}/{total_count}")
-
-#         except Exception as e:
-#             failed_count += 1
-#             print(f"Failed to sync product {product_id}: {str(e)}")
-#             frappe.log_error(
-#                 message=f"Product sync failed: {str(e)}",
-#                 title=f"Product {product_id} Sync Error"
-#             )
-#             frappe.db.rollback()
-
-#     frappe.db.commit()
-#     publish(f"✅ Bulk sync completed. Synced: {synced_count}, Failed: {failed_count}")
-#     print(f"🎉 Bulk sync completed. Synced: {synced_count}, Failed: {failed_count}")
-
-#     return synced_count, failed_count
-
 
 def queue_sync_all_products(*args, **kwargs):
 	start_time = process_time()
