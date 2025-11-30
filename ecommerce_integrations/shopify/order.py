@@ -532,8 +532,9 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 	print("Fetching old orders from Shopify...")
 	frappe.logger().info("Fetching old orders from Shopify...")
 
-	from_time = get_datetime(from_time).astimezone(pytz.UTC).isoformat()
-	to_time = get_datetime(to_time).astimezone(pytz.UTC).isoformat()
+	from_time = get_datetime(from_time).astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+	to_time = get_datetime(to_time).astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 	countquery = """
     query GetOrdersCount($query: String!) {
