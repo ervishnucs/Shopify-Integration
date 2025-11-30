@@ -180,7 +180,6 @@ def unregister_webhooks(shopify_url: str, password: str) -> None:
 	with Session.temp(shopify_url, API_VERSION, password):
 		result_raw = GraphQL().execute(query)
 
-	# Decode JSON
 	try:
 		result = json.loads(result_raw) if isinstance(result_raw, str) else result_raw
 	except Exception:
@@ -219,22 +218,25 @@ def get_callback_url() -> str:
 
 @frappe.whitelist(allow_guest=True)
 def store_request_data() -> None:
+	
 	if frappe.request:
+
 		hmac_header = frappe.get_request_header("X-Shopify-Hmac-Sha256")
-		
+
 		_validate_request(frappe.request, hmac_header)
 
 		data = json.loads(frappe.request.data)
+	
 		event = frappe.request.headers.get("X-Shopify-Topic")
 
 		process_request(data, event)
 
 
 def process_request(data, event):
-	# create log
+
+
 	log = create_shopify_log(method=EVENT_MAPPER[event], request_data=data)
 
-	# enqueue backround job
 	frappe.enqueue(
 		method=EVENT_MAPPER[event],
 		queue="short",
