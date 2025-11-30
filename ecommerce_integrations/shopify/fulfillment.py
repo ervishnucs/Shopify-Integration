@@ -18,7 +18,6 @@ def prepare_delivery_note(payload, request_id=None):
 	frappe.set_user("Administrator")
 	setting = frappe.get_doc(SETTING_DOCTYPE)
 	frappe.flags.request_id = request_id
-
 	order = payload
 
 	try:
@@ -81,8 +80,10 @@ def get_fulfillment_items(dn_items, fulfillment_items, location_id=None):
 				fulfillment_items.remove(item)
 				return item
 
-	for dn_item in dn_items:
+	for dn_item in dn_items:	
 		if shopify_item := find_matching_fullfilement_item(dn_item):
-			final_items.append(dn_item.update({"qty": shopify_item.get("quantity"), "warehouse": warehouse}))
+			dn_item.qty = shopify_item.get("quantity")
+			dn_item.warehouse = warehouse
+			final_items.append(dn_item)
 
 	return final_items
