@@ -5,7 +5,6 @@ import frappe
 from frappe.utils import cint, create_batch, now
 from pyactiveresource.connection import ResourceNotFound
 from shopify import GraphQL
-from shopify.resources import InventoryLevel, Variant
 
 from ecommerce_integrations.controllers.inventory import (
 	get_inventory_levels,
@@ -100,9 +99,9 @@ def upload_inventory_data_to_shopify(inventory_levels, warehous_map) -> None:
                 }
                 """
 
-				location_gid = f"gid://shopify/Location/{d.shopify_location_id}"
+				location_gid = f"gid://shopify/Location/{d.shopify_location_id}"		
 				available_qty = cint(d.actual_qty) - cint(d.reserved_qty)
-
+			
 				mutation_response = GraphQL().execute(
 					inventory_mutation,
 					variables={
