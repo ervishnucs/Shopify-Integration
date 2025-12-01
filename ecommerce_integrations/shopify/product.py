@@ -258,12 +258,14 @@ class ShopifyProduct:
 			)
 
 	def _get_attribute_value(self, variant_attr_val, attribute):
-		attribute_value = frappe.db.sql(
-			"""select attribute_value from `tabItem Attribute Value`
-			where parent = %s and (abbr = %s or attribute_value = %s)""",
-			(attribute["attribute"], variant_attr_val, variant_attr_val),
-			as_list=1,
-		)
+		av=frappe.qb.DocType("Item Attribute Value")
+		attribute_value=(frappe.qb.from_(av)
+				   .select(av.attribute_value)
+				   .where(
+					   av.parent == attribute["attribute"] 
+					   & ((av.abbr == variant_attr_val) | (av.attribute_value == variant_attr_val))
+				   )).run(as_list= True)
+		
 		return attribute_value[0][0] if len(attribute_value) > 0 else cint(variant_attr_val)
 
 	def _get_item_group(self, product_type=None):
@@ -589,7 +591,7 @@ def delete_from_shopify(product_id: str | None = None, variant_id: str | None = 
 	if not result:
 		frappe.log_error(json.dumps(data, indent=2), "Shopify Delete Unexpected Response")
 		raise Exception("Unexpected response from Shopify during delete.")
-		print("Unexpected response from Shopify during delete.")
+		
 
 	user_errors = result.get("userErrors") or []
 	if user_errors:
