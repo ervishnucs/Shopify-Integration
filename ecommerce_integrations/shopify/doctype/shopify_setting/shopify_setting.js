@@ -26,11 +26,7 @@ frappe.ui.form.on("Shopify Setting", {
 					freeze_message: __("Syncing old orders from Shopify..."),
 					callback: function (r) {
 						if (!r.exc) {
-							frappe.msgprint(
-								__(
-									"Synced Orders"
-								)
-							);
+							frappe.msgprint(__("Synced Orders"));
 						}
 					},
 				});

@@ -76,7 +76,7 @@ def create_order(order, setting, company=None):
 		if order.get("financial_status") == "PAID":
 			create_sales_invoice(order, setting, so)
 
-		if order.get("fulfillments"):		
+		if order.get("fulfillments"):
 			create_delivery_note(order, setting, so)
 
 
@@ -204,6 +204,7 @@ def _get_item_price(line_item, taxes_inclusive: bool) -> float:
 def _get_total_discount(line_item) -> float:
 	discount_allocations = line_item.get("discount_allocations") or []
 	return sum(flt(discount.get("amount")) for discount in discount_allocations)
+
 
 def consolidate_order_taxes(taxes):
 	"""
@@ -534,7 +535,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 
 	from_time = get_datetime(from_time).astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 	to_time = get_datetime(to_time).astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 	countquery = """
     query GetOrdersCount($query: String!) {

@@ -554,6 +554,7 @@ def process_bulk_file_from_disk(file_path, bulk_id):
 
 	return synced_count, failed_count
 
+
 def process_batch(batch, bulk_id=None):
 	"""Sync a batch of products and update checkpoint."""
 	synced_count = 0
@@ -591,6 +592,7 @@ def process_batch(batch, bulk_id=None):
 		frappe.db.commit()
 
 	return synced_count, failed_count, last_synced_id
+
 
 def queue_sync_all_products(*args, **kwargs):
 	start_time = process_time()

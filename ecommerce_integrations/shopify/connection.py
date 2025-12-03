@@ -3,6 +3,7 @@ import functools
 import hashlib
 import hmac
 import json
+
 import frappe
 from frappe import _
 from shopify import GraphQL, Session
@@ -72,8 +73,7 @@ def register_webhooks(shopify_url: str, password: str) -> list[dict]:
     """
 
 	with Session.temp(shopify_url, API_VERSION, password):
-		for topic in WEBHOOK_EVENTS:	
-
+		for topic in WEBHOOK_EVENTS:
 			# Ensure JSON object result
 			raw = GraphQL().execute(
 				mutation,
@@ -82,7 +82,6 @@ def register_webhooks(shopify_url: str, password: str) -> list[dict]:
 					"callbackUrl": get_callback_url(),
 				},
 			)
-
 
 			try:
 				result = json.loads(raw) if isinstance(raw, str) else raw
@@ -139,9 +138,10 @@ def register_webhooks(shopify_url: str, password: str) -> list[dict]:
                 }
             """
 			response = GraphQL().execute(query)
-			create_shopify_log(status="Success", message="Webhooks added to current url", response_data=response)
+			create_shopify_log(
+				status="Success", message="Webhooks added to current url", response_data=response
+			)
 	return new_webhooks
-
 
 
 def unregister_webhooks(shopify_url: str, password: str) -> None:
@@ -188,15 +188,15 @@ def unregister_webhooks(shopify_url: str, password: str) -> None:
 
 	edges = result.get("data", {}).get("webhookSubscriptions", {}).get("edges", [])
 
-
 	for edge in edges:
 		node = edge.get("node", {})
 		webhook_id = node.get("id")
 		if webhook_id:
 			with Session.temp(shopify_url, API_VERSION, password):
-				response=GraphQL().execute(delete_mutation, {"id": webhook_id})
-				create_shopify_log(status="Success", message="Webhook deleted for the current url", response_data=response)
-				
+				response = GraphQL().execute(delete_mutation, {"id": webhook_id})
+				create_shopify_log(
+					status="Success", message="Webhook deleted for the current url", response_data=response
+				)
 
 
 def get_current_domain_name() -> str:
@@ -212,29 +212,25 @@ def get_callback_url() -> str:
 	If developer_mode is enabled and localtunnel_url is set in site config then callback url is set to localtunnel_url.
 	"""
 	url = get_current_domain_name()
-	
+
 	return f"https://{url}/api/method/ecommerce_integrations.shopify.connection.store_request_data"
 
 
 @frappe.whitelist(allow_guest=True)
 def store_request_data() -> None:
-	
 	if frappe.request:
-
 		hmac_header = frappe.get_request_header("X-Shopify-Hmac-Sha256")
 
 		_validate_request(frappe.request, hmac_header)
 
 		data = json.loads(frappe.request.data)
-	
+
 		event = frappe.request.headers.get("X-Shopify-Topic")
 
 		process_request(data, event)
 
 
 def process_request(data, event):
-
-
 	log = create_shopify_log(method=EVENT_MAPPER[event], request_data=data)
 
 	frappe.enqueue(
@@ -246,7 +242,7 @@ def process_request(data, event):
 	)
 
 
-def _validate_request(req, hmac_header):	
+def _validate_request(req, hmac_header):
 	settings = frappe.get_doc(SETTING_DOCTYPE)
 	secret_key = settings.shared_secret
 	# add secret to webhook from shopify custom app webhook
@@ -256,8 +252,6 @@ def _validate_request(req, hmac_header):
 	computed_hmac = base64.b64encode(
 		hmac.new(secret_key.encode("utf-8"), raw_body, hashlib.sha256).digest()
 	).decode()
-
-
 
 	if not hmac.compare_digest(computed_hmac, hmac_header):
 		frappe.throw(_("Unverified Webhook Data"))

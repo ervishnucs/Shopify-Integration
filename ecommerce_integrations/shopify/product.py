@@ -3,10 +3,9 @@ from typing import Optional
 
 import frappe
 from frappe import _, msgprint
-from frappe.utils import cint, cstr,flt
+from frappe.utils import cint, cstr, flt
 from frappe.utils.nestedset import get_root_of
 from shopify import GraphQL
-
 
 from ecommerce_integrations.ecommerce_integrations.doctype.ecommerce_item import (
 	ecommerce_item,
@@ -16,7 +15,6 @@ from ecommerce_integrations.shopify.constants import (
 	ITEM_SELLING_RATE_FIELD,
 	MODULE_NAME,
 	SETTING_DOCTYPE,
-	SHOPIFY_VARIANTS_ATTR_LIST,
 	SUPPLIER_ID_FIELD,
 	WEIGHT_TO_ERPNEXT_UOM_MAP,
 )
@@ -137,6 +135,26 @@ class ShopifyProduct:
 		hsn_code = str(product_dict.get("metafield") or "").strip()
 		if not hsn_code.isdigit() or len(hsn_code) not in (6, 8):
 			hsn_code = "999713"
+		price = flt(product_dict.get("price") or product_dict.get("item_price") or 0)
+		stock_qty = flt(product_dict.get("stock_qty") or 0)
+
+		# Decide which fields should update
+		opening_stock = None
+		standard_rate = None
+		valuation_rate = None
+		shopify_selling_rate = None
+
+		if price and stock_qty:
+			# both values present
+			opening_stock = stock_qty
+			standard_rate = price
+			shopify_selling_rate = price
+			valuation_rate = price
+
+		elif price and not stock_qty:
+			# only price available
+			standard_rate = price
+			shopify_selling_rate = price
 
 		item_dict = {
 			"variant_of": variant_of,
@@ -147,7 +165,6 @@ class ShopifyProduct:
 			"item_group": self._get_item_group(product_dict.get("product_type")),
 			"has_variants": has_variant,
 			"attributes": attributes or [],
-			"stock_uom": product_dict.get("uom") or _("Nos"),
 			"sku": product_dict.get("sku") or _get_sku(product_dict),
 			"default_warehouse": warehouse,
 			"image": _get_item_image(product_dict),
@@ -156,6 +173,18 @@ class ShopifyProduct:
 			"default_supplier": self._get_supplier(product_dict),
 			"gst_hsn_code": hsn_code,
 		}
+		print(item_dict)
+		if opening_stock is not None:
+			item_dict["opening_stock"] = opening_stock
+
+		if standard_rate is not None:
+			item_dict["standard_rate"] = standard_rate
+
+		if valuation_rate is not None:
+			item_dict["valuation_rate"] = valuation_rate
+
+		if shopify_selling_rate is not None:
+			item_dict["shopify_selling_rate"] = shopify_selling_rate
 
 		cleaned = []
 		for attr in attributes or []:
@@ -168,9 +197,13 @@ class ShopifyProduct:
 		for attr in attributes or []:
 			if not attr.get("attribute"):
 				continue
-
-			fallback = attr.get("attribute_value") or "Standard"
-			attr["attribute_value"] = fallback
+			if not attr.get("attribute_value") and attr.get("attribute"):
+				attr["attribute_value"] = (
+					frappe.db.get_value(
+						"Item Attribute Value", {"parent": attr["attribute"]}, "attribute_value"
+					)
+					or ""
+				)
 
 			normalized_attributes.append(
 				{
@@ -209,46 +242,85 @@ class ShopifyProduct:
 			)
 
 	def _create_item_variants(self, product_dict, warehouse, attributes):
+		print("Create Variants ")
+
 		template_item = ecommerce_item.get_erpnext_item(
 			MODULE_NAME, integration_item_code=product_dict.get("id"), has_variants=1
 		)
+		print("Template Item", template_item)
 
 		if not template_item:
 			return
 
 		for variant in product_dict.get("variants"):
-			option_attributes = []
-			for i, option in enumerate(product_dict.get("options", []), start=1):
-				option_name = option.get("name")
-				option_value = variant.get(f"option{i}")
+			variant_attributes = []
 
-				if option_name and option_value:
-					option_attributes.append(
+			for option in enumerate(product_dict.get("options", []), start=1):
+				option_name = option.get("name")
+				raw_value = variant.get("title")
+				if option_name and raw_value:
+					# fetch the correct ERPNext attribute value
+					attribute_value = self._get_attribute_value(raw_value, {"attribute": option_name})
+
+					variant_attributes.append(
 						{
 							"attribute": option_name,
-							"attribute_value": option_value,
+							"attribute_value": attribute_value,
 						}
 					)
 
-			if not option_attributes:
+			if not attributes:
 				variant_attributes = []
 			else:
-				variant_attributes = option_attributes
+				variant_attributes = attributes
+			price = flt(variant.get("price") or variant.get("item_price") or 0)
+			stock_qty = flt(variant.get("stock_qty") or 0)
+
+			# Decide which fields should update
+			opening_stock = None
+			standard_rate = None
+			valuation_rate = None
+			shopify_selling_rate = None
+
+			if price and stock_qty:
+				# both values present
+				opening_stock = stock_qty
+				standard_rate = price
+				shopify_selling_rate = price
+				valuation_rate = price
+
+			elif price and not stock_qty:
+				# only price available
+				standard_rate = price
+				shopify_selling_rate = price
 
 			shopify_item_variant = {
 				"id": product_dict.get("id"),
 				"variant_id": variant.get("id"),
+				"variant_of": template_item,
 				"item_code": variant.get("id"),
 				"title": variant.get("title") or product_dict.get("title"),
 				"product_type": product_dict.get("product_type"),
 				"sku": variant.get("sku"),
 				"uom": template_item.stock_uom or _("Nos"),
 				"item_price": variant.get("price"),
+				"price": variant.get("price"),
+				"stock_qty": variant.get("stock_qty"),
 				"weight_unit": variant.get("weight_unit"),
 				"weight": variant.get("weight"),
 				"body_html": product_dict.get("body_html"),
 			}
+			if opening_stock is not None:
+				variant["opening_stock"] = opening_stock
 
+			if standard_rate is not None:
+				variant["standard_rate"] = standard_rate
+
+			if valuation_rate is not None:
+				variant["valuation_rate"] = valuation_rate
+
+			if shopify_selling_rate is not None:
+				variant["shopify_selling_rate"] = shopify_selling_rate
 			self._create_item(
 				shopify_item_variant,
 				warehouse,
@@ -258,15 +330,19 @@ class ShopifyProduct:
 			)
 
 	def _get_attribute_value(self, variant_attr_val, attribute):
-		av=frappe.qb.DocType("Item Attribute Value")
-		attribute_value=(frappe.qb.from_(av)
-				   .select(av.attribute_value)
-				   .where(
-					   av.parent == attribute["attribute"] 
-					   & ((av.abbr == variant_attr_val) | (av.attribute_value == variant_attr_val))
-				   )).run(as_list= True)
-		
-		return attribute_value[0][0] if len(attribute_value) > 0 else cint(variant_attr_val)
+		av = frappe.qb.DocType("Item Attribute Value")
+
+		# Check if attribute value exists
+		attribute_value = (
+			frappe.qb.from_(av)
+			.select(av.attribute_value)
+			.where(
+				(av.parent == attribute["attribute"])
+				& ((av.abbr == variant_attr_val) | (av.attribute_value == variant_attr_val))
+			)
+		).run(as_list=True)
+		return attribute_value[0][0] if len(attribute_value) > 0 else variant_attr_val
+		# If not found, create it in ERPNext
 
 	def _get_item_group(self, product_type=None):
 		parent_item_group = get_root_of("Item Group")
@@ -296,12 +372,8 @@ class ShopifyProduct:
 		existing_supplier = (
 			frappe.qb.from_(exs)
 			.select(exs.name)
-			.where(
-				(exs.name == vendor_name)
-				| (exs[SUPPLIER_ID_FIELD] == vendor_id)
-			)
+			.where((exs.name == vendor_name) | (exs[SUPPLIER_ID_FIELD] == vendor_id))
 		).run(as_dict=True)
-
 
 		if existing_supplier:
 			return existing_supplier[0]["name"]
@@ -339,40 +411,57 @@ class ShopifyProduct:
 		if not product_id.startswith("gid://"):
 			product_id = f"gid://shopify/Product/{product_id}"
 		query = """
-					query ($id: ID!) {
-					product(id: $id) {
+				query ($id: ID!) {
+				product(id: $id) {
+					id
+					title
+					descriptionHtml
+					productType
+					vendor
+					featuredMedia {
+					... on MediaImage {
+						id
+						image {
+						url
+						}
+					}
+					}
+					options(first: 10) {
+					name
+					values
+					}
+					metafield(namespace: "custom", key: "hsn_code") {
+					value
+					}
+					variants(first: 50) {
+					edges {
+						node {
 						id
 						title
-						descriptionHtml
-						productType
-						vendor
-						featuredMedia {
-						... on MediaImage {
+						sku
+						price
+						inventoryQuantity
+						inventoryItem {
 							id
-							image {
-							url
+							tracked
+							measurement {
+							weight {
+								value
+								unit
 							}
-						}
-						}
-						options(first: 10) {
-						name
-						values
-						}
-						metafield(namespace: "custom", key: "hsn_code") {
-						value
-						}
-						variants(first: 50) {
-						edges {
-							node {
-							id
-							title
-							sku
-							price
-							inventoryItem {
-								measurement {
-								weight {
-									value
-									unit
+							}
+							inventoryLevels(first: 10) {
+							edges {
+								node {
+								id
+								quantities(names: ["available"]) {
+									name
+									quantity
+								}
+								location {
+									id
+									name
+									legacyResourceId
 								}
 								}
 							}
@@ -381,6 +470,9 @@ class ShopifyProduct:
 						}
 					}
 					}
+				}
+				}
+
 					"""
 		variables = {"id": product_id}
 		response = GraphQL().execute(query, variables)
@@ -424,6 +516,14 @@ class ShopifyProduct:
 		}
 		for edge in product.get("variants", {}).get("edges", []):
 			node = edge.get("node", {})
+			total_stock = 0
+			inventory_levels = node.get("inventoryItem", {}).get("inventoryLevels", {}).get("edges", [])
+
+			for level in inventory_levels:
+				quantities = level.get("node", {}).get("quantities", [])
+				for qty in quantities:
+					if qty.get("name") == "available":
+						total_stock += qty.get("quantity", 0)
 			normalized["variants"].append(
 				{
 					"id": node.get("id").split("/")[-1],
@@ -438,8 +538,10 @@ class ShopifyProduct:
 					.get("measurement", {})
 					.get("weight", {})
 					.get("unit"),
+					"stock_qty": total_stock,
 				}
 			)
+
 		print(normalized)
 
 		return normalized
@@ -591,14 +693,12 @@ def delete_from_shopify(product_id: str | None = None, variant_id: str | None = 
 	if not result:
 		frappe.log_error(json.dumps(data, indent=2), "Shopify Delete Unexpected Response")
 		raise Exception("Unexpected response from Shopify during delete.")
-		
 
 	user_errors = result.get("userErrors") or []
 	if user_errors:
 		msgs = ", ".join([ue.get("message", str(ue)) for ue in user_errors])
 		frappe.log_error(json.dumps(user_errors, indent=2), "Shopify Delete User Errors")
 		raise Exception(f"Shopify Delete Error: {msgs}")
-		
 
 	frappe.logger().info(f"Shopify Delete Success: {json.dumps(result, indent=2)}")
 	return result
@@ -650,56 +750,56 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
 
 	# --- productSet mutation for both create and update ---
 	mutation = """
-        mutation ProductSet($productSet: ProductSetInput!, $synchronous: Boolean!) {
-            productSet(synchronous: $synchronous, input: $productSet) {
-                product {
-                    id
-                    title
-                    descriptionHtml
-                    productType
-                    status
-                    vendor
-                    metafields(first: 10, namespace: "custom") {
-                        edges {
-                            node {
-                                key
-                                value
-                            }
-                        }
-                    }
-                    variants(first: 50) {
-                        nodes {
-                            id
-                            title
-                            sku
-                            price
-                            inventoryItem {
-                                id
-                                tracked
-                                inventoryLevels(first: 5) {
-                                    nodes {
-                                        quantities(names: ["available"]) {
-                                            name
-                                            quantity
-                                        }
-                                        location {
-                                            id
-                                            name
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                userErrors {
-                    field
-                    message
-                    code
-                }
-            }
-        }
-    """
+		mutation ProductSet($productSet: ProductSetInput!, $synchronous: Boolean!) {
+			productSet(synchronous: $synchronous, input: $productSet) {
+				product {
+					id
+					title
+					descriptionHtml
+					productType
+					status
+					vendor
+					metafields(first: 10, namespace: "custom") {
+						edges {
+							node {
+								key
+								value
+							}
+						}
+					}
+					variants(first: 50) {
+						nodes {
+							id
+							title
+							sku
+							price
+							inventoryItem {
+								id
+								tracked
+								inventoryLevels(first: 5) {
+									nodes {
+										quantities(names: ["available"]) {
+											name
+											quantity
+										}
+										location {
+											id
+											name
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				userErrors {
+					field
+					message
+					code
+				}
+			}
+		}
+	"""
 
 	# --- Variables ---
 	variables = {"synchronous": True, "productSet": product_data}
@@ -783,187 +883,174 @@ def shopify_graphql_product_mutation(action: str, product_data: dict) -> dict:
 	print("Normalized Product Data:", json.dumps(normalized, indent=2))
 	return normalized
 
+
 def upload_erpnext_item(doc, method=None):
-    template_item = item = doc
+	template_item = item = doc
 
-    if item.flags.from_integration:
-        return
+	if item.flags.from_integration:
+		return
 
-    setting = frappe.get_doc(SETTING_DOCTYPE)
+	setting = frappe.get_doc(SETTING_DOCTYPE)
 
-    if not setting.is_enabled() or not setting.upload_erpnext_items:
-        return
+	if not setting.is_enabled() or not setting.upload_erpnext_items:
+		return
 
-    if frappe.flags.in_import:
-        return
+	if frappe.flags.in_import:
+		return
 
-    # In GraphQL flow, allow templates (has_variants=1) so variants can be generated
-    if len(item.attributes) > 3:
-        msgprint(_("Template items/Items with 4 or more attributes can not be uploaded to Shopify."))
-        return
+	# In GraphQL flow, allow templates (has_variants=1) so variants can be generated
+	if len(item.attributes) > 3:
+		msgprint(_("Template items/Items with 4 or more attributes can not be uploaded to Shopify."))
+		return
 
-    if item.variant_of and not setting.upload_variants_as_items:
-        msgprint(_("Enable variant sync in setting to upload item to Shopify."))
-        return
+	if item.variant_of and not setting.upload_variants_as_items:
+		msgprint(_("Enable variant sync in setting to upload item to Shopify."))
+		return
 
-    if item.variant_of:
-        template_item = frappe.get_doc("Item", item.variant_of)
+	if item.variant_of:
+		template_item = frappe.get_doc("Item", item.variant_of)
 
-    product_id = frappe.db.get_value(
-        "Ecommerce Item",
-        {"erpnext_item_code": template_item.name, "integration": MODULE_NAME},
-        "integration_item_code",
-    )
-    is_new_product = not bool(product_id)
+	product_id = frappe.db.get_value(
+		"Ecommerce Item",
+		{"erpnext_item_code": template_item.name, "integration": MODULE_NAME},
+		"integration_item_code",
+	)
+	is_new_product = not bool(product_id)
 
-    if is_new_product:
-        product_data = map_erpnext_item_to_shopify(erpnext_item=template_item)
-        product = shopify_graphql_product_mutation("create", product_data)
+	if is_new_product:
+		product_data = map_erpnext_item_to_shopify(erpnext_item=template_item)
+		product = shopify_graphql_product_mutation("create", product_data)
 
-        is_successful = bool(product)
+		is_successful = bool(product)
 
-        if is_successful:
-           
-            update_default_variant_properties(
-                product,
-                sku=template_item.item_code,
-                price=template_item.get(ITEM_SELLING_RATE_FIELD),
-                is_stock_item=template_item.is_stock_item,
-            )
+		if is_successful:
+			update_default_variant_properties(
+				product,
+				sku=template_item.item_code,
+				price=template_item.get(ITEM_SELLING_RATE_FIELD),
+				is_stock_item=template_item.is_stock_item,
+			)
 
-            # Create Ecommerce Item records
-            ecom_items = list(set([item, template_item]))
+			# Create Ecommerce Item records
+			ecom_items = list(set([item, template_item]))
 
-            for d in ecom_items:
-                first_variant = (product.get("variants") or [{}])[0]
+			for d in ecom_items:
+				first_variant = (product.get("variants") or [{}])[0]
 
-                variant_id = "" if d.has_variants else cstr(first_variant.get("id") or "")
-                sku = "" if d.has_variants else cstr(first_variant.get("sku") or "")
+				variant_id = "" if d.has_variants else cstr(first_variant.get("id") or "")
+				sku = "" if d.has_variants else cstr(first_variant.get("sku") or "")
 
-                ecom_item = frappe.get_doc(
-                    {
-                        "doctype": "Ecommerce Item",
-                        "erpnext_item_code": d.name,
-                        "integration": MODULE_NAME,
-                        "integration_item_code": cstr(product.get("id")),
-                        "variant_id": variant_id,
-                        "sku": sku,
-                        "has_variants": d.has_variants,
-                        "variant_of": d.variant_of,
-                    }
-                )
-                ecom_item.insert()
+				ecom_item = frappe.get_doc(
+					{
+						"doctype": "Ecommerce Item",
+						"erpnext_item_code": d.name,
+						"integration": MODULE_NAME,
+						"integration_item_code": cstr(product.get("id")),
+						"variant_id": variant_id,
+						"sku": sku,
+						"has_variants": d.has_variants,
+						"variant_of": d.variant_of,
+					}
+				)
+				ecom_item.insert()
 
-        write_upload_log(status=is_successful, product=product, item=item)
+		write_upload_log(status=is_successful, product=product, item=item)
 
+	elif setting.update_shopify_item_on_update:
+		print("Product is updated here")
+		product_data = map_erpnext_item_to_shopify(erpnext_item=template_item)
+		product_data["id"] = f"gid://shopify/Product/{product_id}"
 
-    elif setting.update_shopify_item_on_update:
-        print("Product is updated here")
-        product_data = map_erpnext_item_to_shopify(erpnext_item=template_item)
-        product_data["id"] = f"gid://shopify/Product/{product_id}"
+		product = shopify_graphql_product_mutation("update", product_data)
+		is_successful = bool(product)
 
-        product = shopify_graphql_product_mutation("update", product_data)
-        is_successful = bool(product)
+		if is_successful:
+			# Push back returned Shopify data → ERPNext
+			map_erpnext_item_to_shopify(shopify_product=product, erpnext_item=template_item)
 
-        if is_successful:
-            # Push back returned Shopify data → ERPNext
-            map_erpnext_item_to_shopify(shopify_product=product, erpnext_item=template_item)
+			# If THIS ITEM is NOT a variant → update default variant
+			if not item.variant_of:
+				update_default_variant_properties(
+					product,
+					is_stock_item=template_item.is_stock_item,
+					price=item.get(ITEM_SELLING_RATE_FIELD),
+				)
 
-            # If THIS ITEM is NOT a variant → update default variant
-            if not item.variant_of:
-                update_default_variant_properties(
-                    product,
-                    is_stock_item=template_item.is_stock_item,
-                    price=item.get(ITEM_SELLING_RATE_FIELD),
-                )
+			# If THIS ITEM IS A VARIANT → update variant-level attributes
+			else:
+				variant_attributes = {
+					"sku": item.item_code,
+					"price": item.get(ITEM_SELLING_RATE_FIELD),
+				}
 
-            # If THIS ITEM IS A VARIANT → update variant-level attributes
-            else:
-                variant_attributes = {
-                    "sku": item.item_code,
-                    "price": item.get(ITEM_SELLING_RATE_FIELD),
-                }
+				# Build Shopify options (max 3)
+				product["options"] = []
+				max_index_range = min(3, len(template_item.attributes))
 
-                # Build Shopify options (max 3)
-                product["options"] = []
-                max_index_range = min(3, len(template_item.attributes))
+				for i in range(0, max_index_range):
+					attr = template_item.attributes[i]
+					product["options"].append(
+						{
+							"name": attr.attribute,
+							"values": frappe.db.get_all(
+								"Item Attribute Value",
+								{"parent": attr.attribute},
+								pluck="attribute_value",
+							),
+						}
+					)
 
-                for i in range(0, max_index_range):
-                    attr = template_item.attributes[i]
-                    product["options"].append(
-                        {
-                            "name": attr.attribute,
-                            "values": frappe.db.get_all(
-                                "Item Attribute Value",
-                                {"parent": attr.attribute},
-                                pluck="attribute_value",
-                            ),
-                        }
-                    )
+					try:
+						variant_attributes[f"option{i+1}"] = item.attributes[i].attribute_value
+					except IndexError:
+						frappe.throw(
+							_("Shopify Error: Missing value for attribute {}").format(attr.attribute)
+						)
 
-                    try:
-                        variant_attributes[f"option{i+1}"] = item.attributes[i].attribute_value
-                    except IndexError:
-                        frappe.throw(
-                            _("Shopify Error: Missing value for attribute {}").format(attr.attribute)
-                        )
+				map_erpnext_variant_to_shopify_variant(product, item, variant_attributes)
 
-                # Append variant object
-               
+		write_upload_log(status=is_successful, product=product, item=item, action="Updated")
 
-                # Push variant changes back
-
-                map_erpnext_variant_to_shopify_variant(product, item, variant_attributes)
-
-        write_upload_log(status=is_successful, product=product, item=item, action="Updated")
 
 @temp_shopify_session
 def map_erpnext_variant_to_shopify_variant(shopify_product, erpnext_item, variant_attributes):
-    """Maps variant and updates price + stock in Shopify."""
+	"""Maps variant and updates price + stock in Shopify."""
 
-    graphql = GraphQL()
+	graphql = GraphQL()
 
-    stock_qty = cint(erpnext_item.opening_stock)
- 
-    default_warehouse = frappe.db.get_single_value("Shopify Setting", "warehouse")
-    location_id = get_shopify_location_id(default_warehouse)
+	stock_qty = cint(erpnext_item.opening_stock)
 
-    shopify_variants = (
-        getattr(shopify_product, "variants", None)
-        or shopify_product.get("variants", [])
-    )
-    print("Shopify Variant",shopify_variants)
+	default_warehouse = frappe.db.get_single_value("Shopify Setting", "warehouse")
+	location_id = get_shopify_location_id(default_warehouse)
 
-    if not shopify_variants:
-        msgprint("No variants found in Shopify product")
-        return None
+	shopify_variants = getattr(shopify_product, "variants", None) or shopify_product.get("variants", [])
+	print("Shopify Variant", shopify_variants)
 
-    target_sku = variant_attributes.get("sku")
-    target_variant_id = None
-    inventory_item_id = None
+	if not shopify_variants:
+		msgprint("No variants found in Shopify product")
+		return None
 
-    for v in shopify_variants:
-        sku = v.get("sku") if isinstance(v, dict) else getattr(v, "sku")
-        print(sku)
-        if sku == target_sku:
-            print (sku == target_sku)
-            target_variant_id = v.get("id") if isinstance(v, dict) else getattr(v, "id")
-            print("target_variant_id",target_variant_id)
-            inventory_item_id = (
-                v.get("inventory_item_id")
-				
-                if isinstance(v, dict)
-                else getattr(v, "inventory_item_id", None)
-            )
-            print(inventory_item_id)
+	target_sku = variant_attributes.get("sku")
+	target_variant_id = None
+	inventory_item_id = None
 
-    if not target_variant_id:
-        msgprint("Could not find variant in Shopify for SKU: " + target_sku)
-        return None
+	for v in shopify_variants:
+		sku = v.get("sku") if isinstance(v, dict) else v.sku
+		print(sku)
+		if sku == target_sku:
+			print(sku == target_sku)
+			target_variant_id = v.get("id") if isinstance(v, dict) else v.id
+			print("target_variant_id", target_variant_id)
+			inventory_item_id = v.get("inventory_item_id") if isinstance(v, dict) else v.inventory_item_id
+			print(inventory_item_id)
 
-    price_mutation = """
+	if not target_variant_id:
+		msgprint("Could not find variant in Shopify for SKU: " + target_sku)
+		return None
+
+	price_mutation = """
 		mutation updateVariantPrice($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
-			productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+			productVariantsBulkUpdate(productId: $productId, variants: $variants){
 				productVariants {
 					id
 					price
@@ -975,116 +1062,115 @@ def map_erpnext_variant_to_shopify_variant(shopify_product, erpnext_item, varian
 			}
 		}
 		"""
-    print(shopify_product.get('id'))
-    price_variables = {
-    "productId": f"gid://shopify/Product/{shopify_product.get('id')}",
-    "variants": [
-        {
-            "id": f"gid://shopify/ProductVariant/{target_variant_id}", 
-            "price": flt(variant_attributes.get("price"))
-        }
-    		]
+	print(shopify_product.get("id"))
+	price_variables = {
+		"productId": f"gid://shopify/Product/{shopify_product.get('id')}",
+		"variants": [
+			{
+				"id": f"gid://shopify/ProductVariant/{target_variant_id}",
+				"price": flt(variant_attributes.get("price")),
+			}
+		],
+	}
+
+	price_response = graphql.execute(price_mutation, price_variables)
+	if isinstance(price_response, str):
+		price_response = json.loads(price_response)
+		print("Price Updation ", price_response)
+
+	if "errors" in price_response:
+		frappe.log_error(json.dumps(price_response["errors"], indent=2), "Shopify Price Update Error")
+
+	if inventory_item_id:
+		stock_mutation = """
+		mutation inventorySetQuantities($input: InventorySetQuantitiesInput!) {
+			inventorySetQuantities(input: $input) {
+				inventoryAdjustmentGroup {
+					createdAt
+					reason
+					referenceDocumentUri
+					changes {
+						name
+						delta
+						quantityAfterChange
+					}
+				}
+				userErrors {
+					code
+					field
+					message
+				}
+			}
+		}
+	"""
+
+		stock_variables = {
+			"input": {
+				"ignoreCompareQuantity": True,
+				"name": "available",
+				"reason": "correction",
+				"quantities": [
+					{
+						"inventoryItemId": inventory_item_id,
+						"locationId": f"gid://shopify/Location/{location_id}",
+						"quantity": stock_qty,
+					}
+				],
+			}
 		}
 
+		stock_response = graphql.execute(stock_mutation, stock_variables)
+		print("Stock Response", stock_response)
 
+		if isinstance(stock_response, str):
+			stock_response = json.loads(stock_response)
+			print("Stock Updation", stock_response)
 
-    price_response = graphql.execute(price_mutation, price_variables)
-    if isinstance(price_response, str):
-        price_response = json.loads(price_response)
-        print("Price Updation ",price_response)
+			stock_response = graphql.execute(stock_mutation, stock_variables)
+			print("Stock Response", stock_response)
 
-    if "errors" in price_response:
-        frappe.log_error(json.dumps(price_response["errors"], indent=2), "Shopify Price Update Error")
+			if isinstance(stock_response, str):
+				stock_response = json.loads(stock_response)
+				print("Stock Updation", stock_response)
 
-    if inventory_item_id:
-      stock_mutation = """
-        mutation inventorySetQuantities($input: InventorySetQuantitiesInput!) {
-            inventorySetQuantities(input: $input) {
-                inventoryAdjustmentGroup {
-                    createdAt
-                    reason
-                    referenceDocumentUri
-                    changes {
-                        name
-                        delta
-                        quantityAfterChange
-                    }
-                }
-                userErrors {
-                    code
-                    field
-                    message
-                }
-            }
-        }
-    """
+			if "errors" in stock_response:
+				frappe.log_error(json.dumps(stock_response["errors"], indent=2), "Shopify Stock Update Error")
 
-      stock_variables = {
-        "input": {
-            "ignoreCompareQuantity": True,  
-            "name": "available",
-            "reason": "correction",
-            "quantities": [
-                {
-                    "inventoryItemId": inventory_item_id,
-                    "locationId": f"gid://shopify/Location/{location_id}",
-                    "quantity": stock_qty  
-                }
-            ]
-        }
-    }
+	existing = frappe.db.get_value(
+		"Ecommerce Item",
+		{
+			"erpnext_item_code": erpnext_item.name,
+			"integration": MODULE_NAME,
+			"sku": target_sku,
+		},
+		"name",
+	)
 
-      stock_response = graphql.execute(stock_mutation, stock_variables)
-      print("Stock Response", stock_response)
-    
-      if isinstance(stock_response, str):
-        stock_response = json.loads(stock_response)
-        print("Stock Updation", stock_response)
+	if existing:
+		# Update existing mapping
+		frappe.db.set_value(
+			"Ecommerce Item",
+			existing,
+			{
+				"variant_id": target_variant_id,
+				"integration_item_code": shopify_product.get("id"),
+			},
+		)
+	else:
+		# Insert new mapping
+		frappe.get_doc(
+			{
+				"doctype": "Ecommerce Item",
+				"erpnext_item_code": erpnext_item.name,
+				"integration": MODULE_NAME,
+				"integration_item_code": shopify_product.get("id"),
+				"variant_id": target_variant_id,
+				"sku": target_sku,
+				"variant_of": erpnext_item.variant_of,
+			}
+		).insert(ignore_permissions=True)
 
-        stock_response = graphql.execute(stock_mutation, stock_variables)
-        print("Stock Response",stock_response)
-		
-        if isinstance(stock_response, str):
-            stock_response = json.loads(stock_response)
-            print("Stock Updation", stock_response)
-
-        if "errors" in stock_response:
-            frappe.log_error(json.dumps(stock_response["errors"], indent=2), "Shopify Stock Update Error")
-
-
-    existing = frappe.db.get_value(
-        "Ecommerce Item",
-        {
-            "erpnext_item_code": erpnext_item.name,
-            "integration": MODULE_NAME,
-            "sku": target_sku,
-        },
-        "name",
-    )
-
-    if existing:
-        # Update existing mapping
-        frappe.db.set_value(
-            "Ecommerce Item",
-            existing,
-            {
-                "variant_id": target_variant_id,
-                "integration_item_code": shopify_product.get("id"),
-            }
-        )
-    else:
-        # Insert new mapping
-        frappe.get_doc({
-            "doctype": "Ecommerce Item",
-            "erpnext_item_code": erpnext_item.name,
-            "integration": MODULE_NAME,
-            "integration_item_code": shopify_product.get("id"),
-            "variant_id": target_variant_id,
-            "sku": target_sku,
-            "variant_of": erpnext_item.variant_of,
-        }).insert(ignore_permissions=True)
-
-    return target_variant_id
+	return target_variant_id
 
 
 def map_erpnext_item_to_shopify(erpnext_item, shopify_product=None):
@@ -1150,7 +1236,7 @@ def map_erpnext_item_to_shopify(erpnext_item, shopify_product=None):
 		]
 
 	product_data["productOptions"] = product_options
-	print("Product Data with options",product_data)
+	print("Product Data with options", product_data)
 	# ---- Generate Variants ----
 	variants = []
 
@@ -1226,7 +1312,6 @@ def map_erpnext_item_to_shopify(erpnext_item, shopify_product=None):
 
 	product_data["variants"] = variants
 
-	
 	if shopify_product:
 		product_data["id"] = (
 			shopify_product.get("id")
@@ -1360,6 +1445,24 @@ def update_default_variant_properties(
 		default_variant["tracked"] = False
 
 	return default_variant
+
+
+def create_item(data, request_id=None):
+	if not data:
+		data = frappe.request.get_json()
+
+	product_id = data.get("id")
+	if not product_id:
+		frappe.log_error("Shopify Product Webhook: Missing product ID", str(data))
+		return
+
+	try:
+		sp = ShopifyProduct(product_id=product_id)
+		sp.sync_product()
+	except Exception:
+		frappe.log_error(f"Shopify Product Sync Failed ({product_id})", frappe.get_traceback())
+
+
 def write_upload_log(status: bool, product, item, action="Created") -> None:
 	"""Log upload results for Shopify product sync (JSON-safe)."""
 
@@ -1371,9 +1474,7 @@ def write_upload_log(status: bool, product, item, action="Created") -> None:
 	else:
 		raw = {"raw": str(product)}
 
-	# --- STEP 2: Sanitize raw data into JSON-safe dict ---
 	def safe_default(o):
-		# fallback: convert unknown objects to string
 		return str(o)
 
 	try:
