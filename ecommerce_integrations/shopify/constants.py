@@ -26,8 +26,6 @@ EVENT_MAPPER = {
 	"products/create": "ecommerce_integrations.shopify.product.create_item",
 }
 
-SHOPIFY_VARIANTS_ATTR_LIST = ["option1", "option2", "option3"]
-
 # custom fields
 
 CUSTOMER_ID_FIELD = "shopify_customer_id"
