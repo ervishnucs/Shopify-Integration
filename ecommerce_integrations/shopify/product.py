@@ -125,8 +125,7 @@ class ShopifyProduct:
 				)
 
 	def _create_item(self, product_dict, warehouse, has_variant=0, attributes=None, variant_of=None):
-
-		item_code = cstr(product_dict.get("id"))		
+		item_code = cstr(product_dict.get("id"))
 
 		# HSN code handling
 		hsn_code = str(product_dict.get("metafield") or "").strip()
@@ -134,16 +133,12 @@ class ShopifyProduct:
 			hsn_code = "999713"
 		price = flt(product_dict.get("price") or 0)
 		stock_qty = flt(product_dict.get("stock_qty") or 0)
-		
 
-		
-		if not has_variant and not variant_of:	
-			#For Single product without varaint		
+		if not has_variant and not variant_of:
+			# For Single product without varaint
 			first_variant = product_dict["variants"][0]
 			price = flt(first_variant.get("price") or 0)
 			stock_qty = flt(first_variant.get("stock_qty") or 0)
-
-
 
 		item_dict = {
 			"variant_of": variant_of,
@@ -161,20 +156,19 @@ class ShopifyProduct:
 			"weight_per_unit": product_dict.get("weight"),
 			"default_supplier": self._get_supplier(product_dict),
 			"gst_hsn_code": hsn_code,
-		
 		}
 
 		is_template = has_variant and not variant_of
-		#update stock and price when it is not an template
+		# update stock and price when it is not an template
 		if not is_template:
 			if stock_qty:
 				item_dict["opening_stock"] = stock_qty
-				item_dict["valuation_rate"] = price	
+				item_dict["valuation_rate"] = price
 
 			if price:
 				item_dict["standard_rate"] = price
-				item_dict["shopify_selling_rate"] = price		
-	
+				item_dict["shopify_selling_rate"] = price
+
 		# Clean and normalize attributes
 		cleaned = [
 			attr
@@ -206,7 +200,6 @@ class ShopifyProduct:
 			item_dict["has_variants"] = 0
 			item_dict["variant_of"] = None
 
-
 		try:
 			integration_item_code = product_dict["id"]
 			variant_id = product_dict.get("variant_id", "")
@@ -224,14 +217,11 @@ class ShopifyProduct:
 					variant_of=variant_of,
 					has_variants=has_variant,
 				)
-			
 
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), f"Shopify Item Creation Failed: {item_code}")
 
-
 	def _create_item_variants(self, product_dict, warehouse, attributes):
-
 		template_item = ecommerce_item.get_erpnext_item(
 			MODULE_NAME, integration_item_code=product_dict.get("id"), has_variants=1
 		)
@@ -243,17 +233,23 @@ class ShopifyProduct:
 
 		for variant in product_dict.get("variants", []):
 			try:
-				variant_id = variant.get("id")  		  
-				#Varaint is updated it it exsist
-				if frappe.db.exists("Item", variant_id):    
-					frappe.db.set_value("Item", variant_id, {
-						"standard_rate": flt(variant.get("price")),
-						"valuation_rate": flt(variant.get("price")),
-						"shopify_selling_rate": flt(variant.get("price")),
-					})
+				variant_id = variant.get("id")
+				# Varaint is updated it it exsist
+				if frappe.db.exists("Item", variant_id):
+					frappe.db.set_value(
+						"Item",
+						variant_id,
+						{
+							"standard_rate": flt(variant.get("price")),
+							"valuation_rate": flt(variant.get("price")),
+							"shopify_selling_rate": flt(variant.get("price")),
+						},
+					)
 
 					if flt(variant.get("stock_qty")):
-						frappe.db.set_value("Item", variant_id, "opening_stock", flt(variant.get("stock_qty")))
+						frappe.db.set_value(
+							"Item", variant_id, "opening_stock", flt(variant.get("stock_qty"))
+						)
 
 					continue
 
@@ -268,7 +264,7 @@ class ShopifyProduct:
 							attribute_value = self._get_attribute_value(raw_value, {"attribute": option_name})
 							variant_attributes.append(
 								{"attribute": option_name, "attribute_value": attribute_value}
-							)				
+							)
 
 				shopify_item_variant = {
 					"id": variant_id,
@@ -278,13 +274,13 @@ class ShopifyProduct:
 					"title": variant.get("title") or product_dict.get("title"),
 					"product_type": product_dict.get("product_type"),
 					"sku": variant.get("sku"),
-					"uom": template_item.stock_uom or _("Nos"),					
-					"price":flt(variant.get("price") or product_dict.get("item_price") or 0),
-					"stock_qty":flt(variant.get("stock_qty") or 0),					
+					"uom": template_item.stock_uom or _("Nos"),
+					"price": flt(variant.get("price") or product_dict.get("item_price") or 0),
+					"stock_qty": flt(variant.get("stock_qty") or 0),
 					"weight_unit": variant.get("weight_unit"),
 					"weight": variant.get("weight"),
-					"body_html": product_dict.get("body_html")							
-				}			
+					"body_html": product_dict.get("body_html"),
+				}
 
 				self._create_item(
 					shopify_item_variant,
@@ -293,7 +289,7 @@ class ShopifyProduct:
 					attributes=variant_attributes,
 					variant_of=template_item_code,
 				)
-			except Exception :
+			except Exception:
 				frappe.log_error(
 					frappe.get_traceback(), f"Shopify Variant Creation Failed: {variant.get('id')}"
 				)
@@ -525,7 +521,7 @@ class ShopifyProduct:
 				}
 			)
 
-		print("Product normalized",normalized)
+		print("Product normalized", normalized)
 
 		return normalized
 

@@ -857,7 +857,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 				if not li or not isinstance(li, dict):
 					continue
 
-
 				# product and variant can be null from Shopify
 				product_obj = li.get("product") or {}
 				variant_obj = li.get("variant") or {}
@@ -893,9 +892,9 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 						"total_discount": money_amount(li.get("totalDiscountSet")),
 					}
 				)
-				
+
 				# NORMALIZE FULFILLMENTS
-				
+
 				fulfillments = node.get("fulfillments", []) or []
 
 				for f in fulfillments:
@@ -939,7 +938,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 							"line_items": fulfillment_line_items,
 						}
 					)
-
 
 			total_orders += 1
 			yield normalized_order
