@@ -771,10 +771,9 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 
 	while has_next_page:
 		frappe.logger().info(f"Querying Shopify with cursor: {cursor}")
-		print(f"Querying Shopify with cursor: {cursor}, {limit}")
+
 		variables = {"query": search_query, "limit": limit, "cursor": cursor}
 		response = json.loads(GraphQL().execute(query, variables))
-		print("GraphQL response:", json.dumps(response, indent=2))
 
 		if not response:
 			frappe.logger().error("Empty response from Shopify GraphQL API.")
@@ -858,7 +857,6 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 				if not li or not isinstance(li, dict):
 					continue
 
-				print("Line Item Node:", li)
 
 				# product and variant can be null from Shopify
 				product_obj = li.get("product") or {}
@@ -895,8 +893,53 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 						"total_discount": money_amount(li.get("totalDiscountSet")),
 					}
 				)
+				
+				# NORMALIZE FULFILLMENTS
+				
+				fulfillments = node.get("fulfillments", []) or []
 
-			# Normalize line items
+				for f in fulfillments:
+					# Convert fulfillment GID → int
+					fulfillment_id = f.get("id")
+					if fulfillment_id:
+						fulfillment_id = int(fulfillment_id.split("/")[-1])
+
+					# Normalize tracking info
+					tracking_list = []
+					for t in f.get("trackingInfo", []) or []:
+						tracking_list.append(
+							{
+								"company": t.get("company"),
+								"number": t.get("number"),
+								"url": t.get("url"),
+							}
+						)
+
+					# Normalize line items inside fulfillment
+					fulfillment_line_items = []
+					edges = f.get("fulfillmentLineItems", {}).get("edges", []) or []
+					for e in edges:
+						li_node = e.get("node", {})
+						fulfillment_line_items.append(
+							{
+								"id": li_node.get("id"),
+								"quantity": li_node.get("quantity"),
+								"line_item_id": (li_node.get("lineItem", {}).get("id")),
+								"line_item_name": (li_node.get("lineItem", {}).get("name")),
+							}
+						)
+
+					normalized_order["fulfillments"].append(
+						{
+							"id": fulfillment_id,
+							"status": f.get("status"),
+							"created_at": f.get("createdAt"),
+							"updated_at": f.get("updatedAt"),
+							"tracking": tracking_list,
+							"line_items": fulfillment_line_items,
+						}
+					)
+
 
 			total_orders += 1
 			yield normalized_order
@@ -906,4 +949,3 @@ def _fetch_old_orders(from_time, to_time, limit=50):
 		cursor = page_info.get("endCursor")
 
 	frappe.logger().info(f"Finished fetching {total_orders} orders.")
-	print(f"Finished fetching {total_orders} orders.")
