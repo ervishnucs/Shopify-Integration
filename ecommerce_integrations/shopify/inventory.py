@@ -68,9 +68,9 @@ def upload_inventory_data_to_shopify(inventory_levels, warehous_map) -> None:
 				if not variant_data:
 					raise ResourceNotFound("Variant not found")
 				inventory_item_gid = variant_data.get("inventoryItem", {}).get("id")
-				
+
 				location_gid = f"gid://shopify/Location/{d.shopify_location_id}"
-				
+
 				activate_mutation = """
 					mutation($inventoryItemId: ID!, $locationId: ID!) {
 					inventoryActivate(
@@ -89,20 +89,20 @@ def upload_inventory_data_to_shopify(inventory_levels, warehous_map) -> None:
 					"""
 
 				activate_response = GraphQL().execute(
-						activate_mutation,
-						variables={
-							"inventoryItemId": inventory_item_gid,
-							"locationId": location_gid,
-						},
-					)
+					activate_mutation,
+					variables={
+						"inventoryItemId": inventory_item_gid,
+						"locationId": location_gid,
+					},
+				)
 				activate_result = json.loads(activate_response)
 
-					# Check activation errors
+				# Check activation errors
 				activate_errors = (
-						activate_result.get("data", {}).get("inventoryActivate", {}).get("userErrors", [])
-					)
-				if activate_errors:						
-						pass				
+					activate_result.get("data", {}).get("inventoryActivate", {}).get("userErrors", [])
+				)
+				if activate_errors:
+					pass
 
 				# GraphQL mutation to set inventory level
 				inventory_mutation = """
