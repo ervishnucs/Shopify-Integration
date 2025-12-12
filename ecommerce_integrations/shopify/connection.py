@@ -85,6 +85,7 @@ def register_webhooks(shopify_url: str, password: str) -> list[dict]:
 
 			try:
 				result = json.loads(raw) if isinstance(raw, str) else raw
+				print(result)
 			except Exception:
 				create_shopify_log(status="Error", message="Invalid GraphQL response", response_data=raw)
 				continue
@@ -231,7 +232,9 @@ def store_request_data() -> None:
 
 
 def process_request(data, event):
+	frappe.log("Request")
 	log = create_shopify_log(method=EVENT_MAPPER[event], request_data=data)
+	frappe.logger().info(f"Log Created.{event}")
 
 	frappe.enqueue(
 		method=EVENT_MAPPER[event],
